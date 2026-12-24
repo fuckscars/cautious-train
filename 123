@@ -32,65 +32,65 @@
 --     line 11886  28_self.lua
 --     line 12341  29_sky.lua
 --     line 12509  40_universal.lua
---     line 13974  41_silent.lua
---     line 14399  44_aac.lua
+--     line 14234  41_silent.lua
+--     line 14661  44_aac.lua
 --
 --   MUSIC
---     line 15301  45_music.lua
---     line 17457  45a_quiet.lua
---     line 17593  46_cover.lua
---     line 17890  47_lyrics.lua
---     line 18353  48_pc.lua
---     line 18580  49_card.lua
+--     line 15563  45_music.lua
+--     line 17719  45a_quiet.lua
+--     line 17855  46_cover.lua
+--     line 18152  47_lyrics.lua
+--     line 18615  48_pc.lua
+--     line 18842  49_card.lua
 --
 --   SETTINGS
---     line 19591  50_settings.lua
---     line 19972  51_keys.lua
+--     line 19853  50_settings.lua
+--     line 20234  51_keys.lua
 --
 --   MENU LOOKS
---     line 20569  52_unnamed.lua
---     line 21873  53_novoline.lua
---     line 24489  54_vaderpaste.lua
---     line 26108  55_atlanta.lua
+--     line 20831  52_unnamed.lua
+--     line 22135  53_novoline.lua
+--     line 24751  54_vaderpaste.lua
+--     line 26370  55_atlanta.lua
 --
 --   DA HOOD
---     line 27770  dahood.lua
---       line 28026  which gun, and when
---       line 28438  reading the game
---       line 28493  the module
---       line 28671  what is on screen
---       line 28727  where the body is
---       line 30159  guns
---       line 30385  the shop
---       line 30659  targets
---       line 31223  a stay at a target
---       line 32991  one frame of the cycle
---       line 33650  getting about
---       line 33678  other players, and places
---       line 34106  jobs
---       line 34227  build
---       line 34436  tabs
---       line 34437  the resolver's numbers, every one of them yours
---       line 34514  auto-tune
---     line 35562  dahood_apex.lua
---     line 36818  dahood_bounty.lua
---     line 36954  dahood_chat.lua
---     line 38822  dahood_combat.lua
---     line 39695  dahood_esp.lua
---     line 39874  dahood_fly.lua
---     line 39952  dahood_fx.lua
---     line 40666  dahood_guard.lua
---     line 40866  dahood_hunt.lua
---     line 41681  dahood_intel.lua
---     line 41881  dahood_mirror.lua
---     line 42519  dahood_rec.lua
---     line 42867  dahood_report.lua
---     line 43368  dahood_skins.lua
---     line 43832  dahood_social.lua
---     line 44098  dahood_supply.lua
---     line 44611  dahood_trigger.lua
---     line 45204  dahood_who.lua
---     line 45572  90_boot.lua
+--     line 28032  dahood.lua
+--       line 28288  which gun, and when
+--       line 28700  reading the game
+--       line 28755  the module
+--       line 28933  what is on screen
+--       line 28989  where the body is
+--       line 30421  guns
+--       line 30647  the shop
+--       line 30921  targets
+--       line 31485  a stay at a target
+--       line 33253  one frame of the cycle
+--       line 33912  getting about
+--       line 33940  other players, and places
+--       line 34368  jobs
+--       line 34489  build
+--       line 34698  tabs
+--       line 34699  the resolver's numbers, every one of them yours
+--       line 34776  auto-tune
+--     line 35824  dahood_apex.lua
+--     line 37080  dahood_bounty.lua
+--     line 37216  dahood_chat.lua
+--     line 39084  dahood_combat.lua
+--     line 39957  dahood_esp.lua
+--     line 40136  dahood_fly.lua
+--     line 40214  dahood_fx.lua
+--     line 40928  dahood_guard.lua
+--     line 41128  dahood_hunt.lua
+--     line 41943  dahood_intel.lua
+--     line 42143  dahood_mirror.lua
+--     line 42781  dahood_rec.lua
+--     line 43129  dahood_report.lua
+--     line 43630  dahood_skins.lua
+--     line 44094  dahood_social.lua
+--     line 44360  dahood_supply.lua
+--     line 44873  dahood_trigger.lua
+--     line 45466  dahood_who.lua
+--     line 45834  90_boot.lua
 
 local B = { VERSION = "1.0.0", BUILD = "20261104.2025" }
 B.MANIFEST = {["files"]={["fonts/Archivo-ExpandedBlack.ttf"]="a55ca833",["fonts/Archivo-ExpandedBold.ttf"]="ffbf2077",["fonts/GeistMono-Medium.ttf"]="8332ab04",["fonts/GeistMono-Regular.ttf"]="c192a4ad",["fonts/InstrumentSerif-Italic.ttf"]="cfeb4692",["fonts/InstrumentSerif-Regular.ttf"]="760dce2e",["fonts/Inter-Bold.ttf"]="6fe5683d",["fonts/Inter-Medium.ttf"]="ad5bac14",["fonts/Inter-Regular.ttf"]="ec9fcd4d",["fonts/Inter-SemiBold.ttf"]="186e2a94",["fonts/Monocraft.ttf"]="0a54bca7",["fonts/ProggyClean.ttf"]="472c72d3",["fonts/ProggyTiny.ttf"]="c5ee3a40",["fx/bh_flight_pack.lua"]="d7594695",["img/arrow_2978718f.png"]="2978718f",["img/chevron_5862bda1.png"]="5862bda1",["img/dot_88aed008.png"]="88aed008",["img/esp_box_af236fc2.png"]="af236fc2",["img/esp_corner_57de7310.png"]="57de7310",["img/esp_glow_4714e388.png"]="4714e388",["img/esp_round_0a2b8705.png"]="0a2b8705",["img/glow_b92f0e11.png"]="b92f0e11",["img/grain_ccc6d981.png"]="ccc6d981",["img/icons_aed91083.png"]="aed91083",["img/line_d9684f60.png"]="d9684f60",["img/line_glow_b4fb854c.png"]="b4fb854c",["img/noise_b6e30457.png"]="b6e30457",["img/ring_1541da6c.png"]="1541da6c",["img/shock_3531fe60.png"]="3531fe60",["img/speedlines_64815646.png"]="64815646",["img/vignette_94d218e2.png"]="94d218e2",["img/wm_A_ace1a1fc.png"]="ace1a1fc",["img/wm_B_e3ad8d5d.png"]="e3ad8d5d",["img/wm_D_0312b32a.png"]="0312b32a",["img/wm_E_f66e6465.png"]="f66e6465",["img/wm_hub_604a3cba.png"]="604a3cba",["img/wm_S_3daf2f74.png"]="3daf2f74",["sfx/bh_click.ogg"]="3fd39a5b",["sfx/bh_close.ogg"]="827837c5",["sfx/bh_fly_boom.ogg"]="39b42154",["sfx/bh_fly_land.ogg"]="9e0889fa",["sfx/bh_fly_takeoff.ogg"]="04b9cbfd",["sfx/bh_fly_wind.ogg"]="fe17eb5d",["sfx/bh_hit_bell.ogg"]="589e0d98",["sfx/bh_hit_blip.ogg"]="a200d2ba",["sfx/bh_hit_chirp.ogg"]="16667041",["sfx/bh_hit_clack.ogg"]="8a9ffa7e",["sfx/bh_hit_coin.ogg"]="3d458f74",["sfx/bh_hit_ding.ogg"]="4413c30a",["sfx/bh_hit_glass.ogg"]="71701f8e",["sfx/bh_hit_kill_bass.ogg"]="fdaf9a05",["sfx/bh_hit_kill_chime.ogg"]="f5fc778e",["sfx/bh_hit_kill_coins.ogg"]="003c96e4",["sfx/bh_hit_kill_gong.ogg"]="b5a250bf",["sfx/bh_hit_kill_sweep.ogg"]="814df70a",["sfx/bh_hit_pop.ogg"]="35af5b1d",["sfx/bh_hit_punch.ogg"]="62c63220",["sfx/bh_hit_snap.ogg"]="9d0f6f51",["sfx/bh_hit_thud.ogg"]="82420e99",["sfx/bh_hit_tick.ogg"]="bff8fe87",["sfx/bh_hit_zap.ogg"]="fd9f125d",["sfx/bh_hover.ogg"]="bf7df59b",["sfx/bh_open.ogg"]="3a6618eb",["sfx/bh_saved.ogg"]="778f174a",["sfx/bh_tab.ogg"]="2b9384b9",["sfx/bh_toggle_off.ogg"]="f55696b4",["sfx/bh_toggle_on.ogg"]="0fab2e62"},["icons"]={["image"]="img/icons_aed91083.png",["cell"]=48,["cols"]=20,["map"]={["house"]=0,["layout-dashboard"]=1,["gamepad-2"]=2,["crosshair"]=3,["eye"]=4,["eye-off"]=5,["wind"]=6,["users"]=7,["user"]=8,["globe"]=9,["earth"]=10,["settings"]=11,["settings-2"]=12,["search"]=13,["x"]=14,["minus"]=15,["plus"]=16,["check"]=17,["chevron-down"]=18,["chevron-up"]=19,["chevron-right"]=20,["chevron-left"]=21,["chevrons-up-down"]=22,["ellipsis"]=23,["sliders-horizontal"]=24,["palette"]=25,["keyboard"]=26,["bell"]=27,["save"]=28,["download"]=29,["upload"]=30,["trash-2"]=31,["copy"]=32,["refresh-cw"]=33,["rotate-ccw"]=34,["power"]=35,["shield"]=36,["shield-check"]=37,["zap"]=38,["sparkles"]=39,["film"]=40,["clapperboard"]=41,["volume-2"]=42,["volume-x"]=43,["play"]=44,["pause"]=45,["skip-forward"]=46,["user-check"]=47,["user-x"]=48,["map-pin"]=49,["navigation"]=50,["target"]=51,["scan"]=52,["bone"]=53,["heart-pulse"]=54,["ruler"]=55,["tag"]=56,["plane"]=57,["footprints"]=58,["arrow-up"]=59,["arrow-down"]=60,["arrow-right"]=61,["arrow-left"]=62,["ghost"]=63,["mouse-pointer-click"]=64,["mouse-pointer-2"]=65,["sun"]=66,["moon"]=67,["cloud-fog"]=68,["clock"]=69,["camera"]=70,["monitor"]=71,["gauge"]=72,["wifi"]=73,["server"]=74,["link"]=75,["log-out"]=76,["shuffle"]=77,["lock"]=78,["lock-open"]=79,["info"]=80,["triangle-alert"]=81,["circle-alert"]=82,["circle-check"]=83,["circle"]=84,["star"]=85,["pin"]=86,["command"]=87,["corner-down-left"]=88,["hand"]=89,["maximize-2"]=90,["minimize-2"]=91,["panel-left"]=92,["layers"]=93,["box"]=94,["package"]=95,["puzzle"]=96,["code"]=97,["terminal"]=98,["flask-conical"]=99,["wand-sparkles"]=100,["swords"]=101,["sword"]=102,["rocket"]=103,["flame"]=104,["contrast"]=105,["droplet"]=106,["droplets"]=107,["blend"]=108,["type"]=109,["history"]=110,["folder"]=111,["file-json"]=112,["clipboard"]=113,["clipboard-paste"]=114,["external-link"]=115,["grip-vertical"]=116,["filter"]=117,["list"]=118,["grid-2x2"]=119,["image"]=120,["music"]=121,["timer"]=122,["activity"]=123,["radar"]=124,["focus"]=125,["aperture"]=126,["scan-eye"]=127,["view"]=128,["binoculars"]=129,["locate"]=130,["locate-fixed"]=131,["route"]=132,["compass"]=133,["anchor"]=134,["feather"]=135,["square"]=136,["square-dashed"]=137,["person-standing"]=138,["move"]=139,["move-3d"]=140,["orbit"]=141,["trees"]=142,["mountain"]=143,["lightbulb"]=144,["sunrise"]=145,["bug"]=146,["wrench"]=147,["hammer"]=148,["cpu"]=149,["hard-drive"]=150,["database"]=151,["cloud"]=152,["cloud-download"]=153,["circle-dot"]=154,["dot"]=155,["badge-check"]=156,["crown"]=157,["gem"]=158,["trophy"]=159,["flag"]=160,["bookmark"]=161,["heart"]=162,["skull"]=163,["axe"]=164,["bomb"]=165,["car"]=166,["leaf"]=167,["snowflake"]=168,["plug"]=169,["radio"]=170,["signal"]=171,["fingerprint"]=172,["key-round"]=173,["key"]=174,["door-open"]=175,["app-window"]=176,["fullscreen"]=177,["expand"]=178,["shrink"]=179,["rotate-3d"]=180,["scaling"]=181,["pipette"]=182,["paintbrush"]=183,["brush"]=184,["eraser"]=185,["wand"]=186,["magnet"]=187,["waypoints"]=188,["git-branch"]=189,["share-2"]=190,["send"]=191,["message-circle"]=192,["at-sign"]=193,["hash"]=194,["circle-user"]=195,["user-round"]=196,["users-round"]=197,["id-card"]=198,["megaphone"]=199,["apple"]=200,["tree-pine"]=201,["sprout"]=202,["glasses"]=203,["scan-line"]=204,["vibrate"]=205,["proportions"]=206,["ratio"]=207,["spline"]=208,["arrow-up-right"]=209,["circle-play"]=210,["circle-pause"]=211,["circle-x"]=212,["circle-plus"]=213,["circle-minus"]=214,["toggle-left"]=215,["toggle-right"]=216,["text-cursor-input"]=217,["align-left"]=218,["monitor-smartphone"]=219,["smartphone"]=220,["tablet"]=221,["laptop"]=222,["mouse"]=223,["joystick"]=224,["dices"]=225,["swatch-book"]=226,["sun-moon"]=227,["paint-bucket"]=228,["square-mouse-pointer"]=229,["baseline"]=230,["skip-back"]=231,["repeat"]=232,["repeat-1"]=233,["list-plus"]=234,["list-music"]=235,["list-x"]=236,["headphones"]=237,["disc-3"]=238,["library"]=239,["layout-grid"]=240,["audio-lines"]=241,["folder-open"]=242,["file-music"]=243,["pencil"]=244,["heart-off"]=245}},["img"]={["noise"]="img/noise_b6e30457.png",["grain"]="img/grain_ccc6d981.png",["glow"]="img/glow_b92f0e11.png",["vignette"]="img/vignette_94d218e2.png",["line"]="img/line_d9684f60.png",["arrow"]="img/arrow_2978718f.png",["dot"]="img/dot_88aed008.png",["ring"]="img/ring_1541da6c.png",["esp_box"]="img/esp_box_af236fc2.png",["esp_corner"]="img/esp_corner_57de7310.png",["esp_round"]="img/esp_round_0a2b8705.png",["esp_glow"]="img/esp_glow_4714e388.png",["line_glow"]="img/line_glow_b4fb854c.png",["chevron"]="img/chevron_5862bda1.png",["speedlines"]="img/speedlines_64815646.png",["shock"]="img/shock_3531fe60.png"},["wordmark"]={["glyphs"]={{["char"]="B",["image"]="img/wm_B_e3ad8d5d.png",["w"]=606,["h"]=460,["advance"]=558.0},{["char"]="A",["image"]="img/wm_A_ace1a1fc.png",["w"]=621,["h"]=460,["advance"]=572.4},{["char"]="S",["image"]="img/wm_S_3daf2f74.png",["w"]=578,["h"]=460,["advance"]=529.2},{["char"]="E",["image"]="img/wm_E_f66e6465.png",["w"]=564,["h"]=460,["advance"]=516.0},{["char"]="D",["image"]="img/wm_D_0312b32a.png",["w"]=608,["h"]=460,["advance"]=559.8}},["cap"]=412,["pad"]=24,["size"]=600,["hub"]={["image"]="img/wm_hub_604a3cba.png",["w"]=901,["h"]=777,["baseline"]=579.0,["xHeight"]=285.6,["pad"]=24.0}},["sfx"]={["click"]="sfx/bh_click.ogg",["close"]="sfx/bh_close.ogg",["hover"]="sfx/bh_hover.ogg",["open"]="sfx/bh_open.ogg",["saved"]="sfx/bh_saved.ogg",["tab"]="sfx/bh_tab.ogg",["toggle_off"]="sfx/bh_toggle_off.ogg",["toggle_on"]="sfx/bh_toggle_on.ogg",["fly_boom"]="sfx/bh_fly_boom.ogg",["fly_takeoff"]="sfx/bh_fly_takeoff.ogg",["fly_land"]="sfx/bh_fly_land.ogg",["fly_wind"]="sfx/bh_fly_wind.ogg",["hit_tick"]="sfx/bh_hit_tick.ogg",["hit_pop"]="sfx/bh_hit_pop.ogg",["hit_blip"]="sfx/bh_hit_blip.ogg",["hit_clack"]="sfx/bh_hit_clack.ogg",["hit_snap"]="sfx/bh_hit_snap.ogg",["hit_thud"]="sfx/bh_hit_thud.ogg",["hit_punch"]="sfx/bh_hit_punch.ogg",["hit_bell"]="sfx/bh_hit_bell.ogg",["hit_ding"]="sfx/bh_hit_ding.ogg",["hit_glass"]="sfx/bh_hit_glass.ogg",["hit_coin"]="sfx/bh_hit_coin.ogg",["hit_zap"]="sfx/bh_hit_zap.ogg",["hit_chirp"]="sfx/bh_hit_chirp.ogg",["hit_kill_chime"]="sfx/bh_hit_kill_chime.ogg",["hit_kill_bass"]="sfx/bh_hit_kill_bass.ogg",["hit_kill_coins"]="sfx/bh_hit_kill_coins.ogg",["hit_kill_gong"]="sfx/bh_hit_kill_gong.ogg",["hit_kill_sweep"]="sfx/bh_hit_kill_sweep.ogg"},["fx"]={["flight"]="fx/bh_flight_pack.lua"}}
@@ -13452,6 +13452,265 @@ local function landing(entry)
   return root.Position + root.CFrame.LookVector * (side == "front" and gap or -gap) + Vector3.new(0, 1, 0)
 end
 Players.landing = landing
+local fling
+do
+  -- ---- fling ----
+  local DH = {}
+  local LP = B.LP
+  local function ping() return B.Hud.ping() / 1000 end
+  local function effectsOf(character) return character and character:FindFirstChild("BodyEffects") end
+  local function flagOf(effects, name)
+    local flag = effects and effects:FindFirstChild(name)
+    return flag ~= nil and flag.Value == true
+  end
+  local function torsoOf(character) return character and (character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")) end
+
+  function DH.fling(player, done)
+    local FLING_LIMIT = 3
+    local FLING_SPEED = 250
+    local FLING_AWAY = 150
+    if not (player and player ~= LP and player.Parent) then return false, "No such player." end
+    if DH.flinging then return false, "Already flinging." end
+    local me, root, humanoid = B.character(), B.root(), B.humanoid()
+    if not (me and root and humanoid) or humanoid.Health <= 0 then return false, "You have no body just now." end
+    local hood = B.DaHood
+    if hood and (hood.on or hood.hiding or hood.flinging or hood.job) then return false, "Switch the Da Hood ragebot off first: it is moving your body." end
+    if Config.get("move.noCollide") then return false, "Turn No player collisions off first: a fling needs to hit them." end
+    if root.Anchored or flagOf(effectsOf(me), "K.O") then return false, "You are knocked: the server is holding your body." end
+    local character = player.Character
+    local theirs = character and character.Parent and character:FindFirstChild("HumanoidRootPart")
+    if not theirs then return false, "They have no body just now." end
+    if humanoid.Sit then humanoid.Sit = false end
+    for _, state in ipairs({ Enum.HumanoidStateType.FallingDown, Enum.HumanoidStateType.Ragdoll, Enum.HumanoidStateType.Physics }) do
+      pcall(function() humanoid:SetStateEnabled(state, true) end)
+    end
+    local RunService = S.RunService
+    local origin = root.CFrame
+    local began, over = os.clock(), false
+    local links = {}
+    local camera = workspace.CurrentCamera
+    local savedSubject = camera and camera.CameraSubject
+    local theirHumanoid = character:FindFirstChildOfClass("Humanoid")
+    if camera and theirHumanoid then camera.CameraSubject = theirHumanoid end
+    local solid = {}
+    for _, part in ipairs(me:GetDescendants()) do
+      if part:IsA("BasePart") then solid[part] = { c = part.CanCollide, p = part.CustomPhysicalProperties, m = part.Massless } end
+    end
+    local voidHeight = workspace.FallenPartsDestroyHeight
+    pcall(function() workspace.FallenPartsDestroyHeight = -1e9 end)
+    DH.flinging = true
+    Window.toast({ title = "Flinging " .. player.DisplayName, icon = "wind", time = 2 })
+    local function finish(why)
+      if over then return end
+      over = true
+      if DH.flingLearn then pcall(DH.flingLearn, why) end
+      for _, link in ipairs(links) do link:Disconnect() end
+      for part, was in pairs(solid) do
+        if part.Parent then
+          part.CanCollide, part.CustomPhysicalProperties, part.Massless = was.c, was.p, was.m
+        end
+      end
+      if camera then
+        local back = (savedSubject and savedSubject.Parent) and savedSubject or B.humanoid()
+        if back then camera.CameraSubject = back end
+      end
+      DH.flingStop = nil
+      task.spawn(function()
+        local from = os.clock()
+        while os.clock() - from < 0.2 do
+          local mine, hum = B.root(), B.humanoid()
+          if not mine then break end
+          mine.AssemblyLinearVelocity, mine.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+          mine.CFrame = origin
+          if hum then
+            if hum.PlatformStand then hum.PlatformStand = false end
+            if hum.Sit then hum.Sit = false end
+            local now = hum:GetState()
+            if now == Enum.HumanoidStateType.FallingDown or now == Enum.HumanoidStateType.Ragdoll or now == Enum.HumanoidStateType.Physics or now == Enum.HumanoidStateType.PlatformStanding then
+              hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end
+          end
+          RunService.Heartbeat:Wait()
+        end
+        local last = B.humanoid()
+        if last and last.Health > 0 then last:ChangeState(Enum.HumanoidStateType.Running) end
+        pcall(function() workspace.FallenPartsDestroyHeight = voidHeight end)
+        DH.flinging = false
+        if done then B.try("dahood.fling", done, why) end
+      end)
+    end
+    DH.flingStop = finish
+    local start = theirs.Position
+    local LAUNCH = Vector3.new(9e7, 9e8, 9e7)
+    local SPIN = Vector3.new(9e8, 9e8, 9e8)
+    local SPOTS = {
+      CFrame.new(0, 0, 0), CFrame.new(0, 1, 0), CFrame.new(0, -1, 0),
+      CFrame.new(0.75, 0, 0.75), CFrame.new(-0.75, 0, -0.75),
+    }
+    local step, angle = 0, 0
+    local function partOf(body)
+      local hum = body:FindFirstChildOfClass("Humanoid")
+      local root = body:FindFirstChild("HumanoidRootPart")
+      if hum and hum.Sit then return body:FindFirstChild("Head") or root end
+      if flagOf(effectsOf(body), "K.O") then return torsoOf(body) or root end
+      return root
+    end
+    local function target()
+      local mine, hum = B.root(), B.humanoid()
+      if not (mine and hum and hum.Health > 0) then finish("died"); return nil end
+      if not player.Parent then finish("left"); return nil end
+      local body = player.Character
+      local them = body and body.Parent and body:FindFirstChild("HumanoidRootPart")
+      if not them then finish("gone"); return nil end
+      local theirHum = body:FindFirstChildOfClass("Humanoid")
+      if theirHum and theirHum.Health <= 0 then finish("flung"); return nil end
+      if them.AssemblyLinearVelocity.Magnitude > FLING_SPEED or (them.Position - start).Magnitude > FLING_AWAY then finish("flung"); return nil end
+      if os.clock() - began > FLING_LIMIT then finish("time"); return nil end
+      return partOf(body) or them, mine
+    end
+    local MIN_SPEED, AIRBORNE_SKIP, MISS_BIAS = 8, 0.4, 0.012
+    local auto = DH.flingAuto
+    if not auto or not auto.global then
+      auto = { global = { base = 0.14, width = 0.07 }, per = {} }
+      DH.flingAuto = auto
+    end
+    local mem = auto.per[player.UserId]
+    if not mem then
+      mem = { base = auto.global.base, width = math.max(auto.global.width, 0.07), flings = 0, misses = 0 }
+      auto.per[player.UserId] = mem
+    end
+    local SWEEP = { 0, 0.5, -0.25, 0.75, 0.25, 1, -0.5, 0.4, 0.9, -1 }
+    local recent = {}
+    local trail = {}
+    local lastV, lastVAt = nil, nil
+    local frames, airFrames, speedSum = 0, 0, 0
+    local floorParams = RaycastParams.new()
+    floorParams.FilterType = Enum.RaycastFilterType.Exclude
+    function DH.flingLearn(why)
+      if why ~= "flung" and why ~= "time" then return end
+      local g = auto.global
+      local air = airFrames / math.max(frames, 1)
+      local meanSpeed = speedSum / math.max(frames, 1)
+      local now, sum, spd, n = os.clock(), 0, 0, 0
+      for _, r in ipairs(recent) do
+        if now - r[1] < 0.25 and now - r[1] > 0.02 then sum += r[2]; spd += r[3]; n += 1 end
+      end
+      local note
+      if air > AIRBORNE_SKIP then
+        note = string.format("%s, %d%% in the air | lead not changed (base %.3fs)", why == "flung" and "landed" or "missed", air * 100, mem.base)
+      elseif why == "flung" and n > 0 and spd / n < MIN_SPEED then
+        note = string.format("landed on a slow target (%d st/s) | lead not changed (base %.3fs)", spd / n, mem.base)
+      elseif why == "time" and meanSpeed < MIN_SPEED then
+        note = string.format("missed a slow target (%d st/s), so not the lead | base %.3fs", meanSpeed, mem.base)
+      elseif why == "flung" and n > 0 then
+        mem.flings += 1
+        local used = sum / n
+        mem.base = math.clamp(mem.base + 0.6 * (used - mem.base), 0, 0.5)
+        mem.width = math.max(0.025, mem.width * 0.8)
+        g.base = g.base + 0.2 * (mem.base - g.base)
+        g.width = math.max(0.04, g.width * 0.95)
+        note = string.format("landed with base %.3fs at %d st/s | her base now %.3fs +-%.3f (all players %.3fs)", used, spd / n, mem.base, mem.width, g.base)
+      elseif why == "time" then
+        mem.misses += 1
+        mem.base = math.min(0.5, mem.base + MISS_BIAS)
+        mem.width = math.min(0.12, mem.width * 1.3)
+        note = string.format("missed at %d st/s, %d%% air | her base %.3fs +-%.3f", meanSpeed, air * 100, mem.base, mem.width)
+      end
+      if note then
+        pcall(function() B.Window.toast({ title = "Fling auto", text = note, icon = "crosshair", time = 4 }) end)
+      end
+    end
+    local function measured(them, now)
+      local p = them.Position
+      local newest = trail[#trail]
+      if not newest or now - newest[1] > 1 / 120 then trail[#trail + 1] = { now, p } end
+      while #trail > 2 and now - trail[2][1] > 0.12 do table.remove(trail, 1) end
+      local oldest = trail[1]
+      local seen = them.AssemblyLinearVelocity
+      local v = seen
+      if oldest and now - oldest[1] > 0.04 then
+        local walked = (p - oldest[2]) / (now - oldest[1])
+        v = walked * 0.6 + seen * 0.4
+      end
+      local accel = Vector3.zero
+      if lastV and now - lastVAt > 0.03 then
+        accel = (v - lastV) / (now - lastVAt)
+        if accel.Magnitude > 200 then accel = accel.Unit * 200 end
+        lastV, lastVAt = v, now
+      elseif not lastV then
+        lastV, lastVAt = v, now
+      end
+      return v, accel
+    end
+    local function place(them, mine)
+      local now = os.clock()
+      local body = them.Parent
+      local hum = body and body:FindFirstChildOfClass("Humanoid")
+      local v, accel = measured(them, now)
+      local flat = Vector3.new(v.X, 0, v.Z)
+      if flat.Magnitude > 120 then flat = flat.Unit * 120 end
+      step += 1
+      angle += 100
+      local baseUsed = math.max(0, mem.base + mem.width * SWEEP[(step % #SWEEP) + 1])
+      local t = math.clamp(baseUsed + 2 * ping(), 0.05, 0.7)
+      recent[#recent + 1] = { now, baseUsed, flat.Magnitude }
+      while #recent > 1 and now - recent[1][1] > 0.5 do table.remove(recent, 1) end
+      frames += 1
+      speedSum += flat.Magnitude
+      local at = them.Position
+      if flat.Magnitude > 2 then
+        local turn = Vector3.new(accel.X, 0, accel.Z) * (0.5 * t * t)
+        at += flat * t + turn
+      end
+      local state = hum and hum:GetState()
+      local airborne = state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall or math.abs(v.Y) > 4
+      if airborne then
+        airFrames += 1
+        local rise = math.clamp(v.Y, -150, 100) * t - 0.5 * workspace.Gravity * t * t
+        at += Vector3.new(0, rise, 0)
+        floorParams.FilterDescendantsInstances = { body, B.character() }
+        local hit = workspace:Raycast(them.Position + Vector3.new(0, 1, 0), Vector3.new(0, -60, 0), floorParams)
+        if hit and at.Y < hit.Position.Y + 2.5 then at = Vector3.new(at.X, hit.Position.Y + 2.5, at.Z) end
+      end
+      local spot = SPOTS[(step % #SPOTS) + 1]
+      mine.CFrame = CFrame.new(at) * spot * CFrame.Angles(math.rad(angle), math.rad(angle * 0.7), 0)
+    end
+
+    links[1] = RunService.Stepped:Connect(function()
+      if over then return end
+      local them, mine = target()
+      if not them then return end
+      for part in pairs(solid) do part.CanCollide = false end
+      place(them, mine)
+      mine.AssemblyLinearVelocity = LAUNCH
+      mine.AssemblyAngularVelocity = SPIN
+    end)
+    links[2] = RunService.Heartbeat:Connect(function()
+      if over then return end
+      local them, mine = target()
+      if not them then return end
+      place(them, mine)
+      mine.AssemblyLinearVelocity = LAUNCH
+      mine.AssemblyAngularVelocity = SPIN
+    end)
+    links[3] = RunService.RenderStepped:Connect(function()
+      if over then return end
+      local mine = B.root()
+      if mine then mine.AssemblyLinearVelocity, mine.AssemblyAngularVelocity = Vector3.zero, Vector3.zero end
+    end)
+    return true
+  end
+  B.onUnload:connect(function() if DH.flingStop then DH.flingStop("stopped") end end)
+
+  fling = function(entry)
+    local ok, why = DH.fling(entry.player, function(result)
+      Window.toast(result == "flung" and { title = "Flung " .. entry.display, icon = "wind", time = 2 }
+        or { title = "Fling ended", text = (result == "time" and "They did not go: time ran out.") or ("Reason: " .. tostring(result)), icon = "triangle-alert", tone = "warn" })
+    end)
+    if not ok then Window.toast({ title = "Not flung", text = why, icon = "triangle-alert", tone = "warn" }) end
+  end
+  Players.fling = fling
+end
 local SORTS = {
   name = function(a, b) return string.lower(a.display) < string.lower(b.display) end,
   distance = function(a, b) return (a.away or math.huge) < (b.away or math.huge) end,
@@ -13584,6 +13843,7 @@ B.pages[#B.pages + 1] = function()
                 { label = target and "Remove the target mark" or "Mark as a target", icon = "crosshair", checked = target, run = function() Roster.setTarget(entry, not target) end },
                 { label = hidden and "Show in ESP and aim again" or "Hide from ESP and aim", icon = "eye-off", checked = hidden, run = function() Roster.setHidden(entry, not hidden) end },
                 "divider",
+                { label = "Fling", icon = "wind", run = function() fling(entry) end },
                 { label = "Copy username", icon = "at-sign", run = function()
                   Window.toast(B.clipboard(entry.name) and { title = "Copied @" .. entry.name, icon = "clipboard", tone = "ok" } or { title = "No clipboard access", icon = "triangle-alert", tone = "warn" })
                 end },
@@ -13779,6 +14039,7 @@ B.pages[#B.pages + 1] = function()
                 Window.activeKit().menu(anchor, {
                   { label = Roster.isTarget(entry) and "Remove the target mark" or "Mark as a target", checked = Roster.isTarget(entry), run = function() Roster.setTarget(entry, not Roster.isTarget(entry)) end },
                   { label = Roster.isHidden(entry) and "Show in ESP and aim again" or "Hide from ESP and aim", checked = Roster.isHidden(entry), run = function() Roster.setHidden(entry, not Roster.isHidden(entry)) end },
+                  { label = "Fling", run = function() fling(entry) end },
                   { label = "Copy username", run = function() Window.toast(B.clipboard(entry.name) and { title = "Copied @" .. entry.name, icon = "clipboard", tone = "ok" } or { title = "No clipboard access", icon = "triangle-alert", tone = "warn" }) end },
                   { label = "Copy user ID", run = function() Window.toast(B.clipboard(tostring(entry.userId)) and { title = "Copied " .. entry.userId, icon = "clipboard", tone = "ok" } or { title = "No clipboard access", icon = "triangle-alert", tone = "warn" }) end },
                 })
@@ -13868,6 +14129,7 @@ B.pages[#B.pages + 1] = function()
           { label = friend and "Remove the friend mark" or "Mark as a friend", checked = friend, run = function() Roster.setFriend(entry, not friend) end },
           { label = target and "Remove the target mark" or "Mark as a target", checked = target, run = function() Roster.setTarget(entry, not target) end },
           { label = hidden and "Show in ESP and aim again" or "Hide from ESP and aim", checked = hidden, run = function() Roster.setHidden(entry, not hidden) end },
+          { label = "Fling", run = function() fling(entry) end },
           { label = "Copy username", run = function() copy(entry.name, "@" .. entry.name) end },
           { label = "Copy user ID", run = function() copy(tostring(entry.userId), tostring(entry.userId)) end },
         })
