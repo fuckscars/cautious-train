@@ -8964,6 +8964,8 @@ local lagHeld, lagHoldUntil, lagNextHitch, lagNextDip, lagDipAt = nil, 0, 0, 0, 
 local lagPlay, lagLastAt, lagNextHang, lagHangUntil = nil, nil, 0, nil
 local DIP_DEEP, DIP_RISE = 0.16, 0.2
 local lagGhostPose = nil
+-- fake position: one spot the server is told you are at, however far you walk from it (see lagSpot)
+local spotPose, spotAt, spotBody, spotReadyAt = nil, 0, nil, 0
 
 local function lagForget()
   lagFrozen, lagHeld, lagHoldUntil, lagNextHitch, lagNextDip, lagDipAt = nil, nil, 0, 0, 0, -math.huge
@@ -9073,15 +9075,27 @@ local function lagRestore()
   root.CFrame = turn + (real.Position + moved)
   root.AssemblyLinearVelocity = (nowVel - sentVel).Magnitude > 0.01 and nowVel or vel
 end
+-- What to send for the fake position, or nil for the real one. A new character gets a second to be put where the game wants it first, and
+-- sitting turns it off (a seat holds you on the server whatever is sent).
+local function lagSpot(now, real, root, humanoid)
+  if root ~= spotBody then spotBody, spotPose, spotReadyAt = root, nil, spotBody and now + 1 or now end
+  if humanoid.Sit or now < spotReadyAt then spotPose = nil; return nil end
+  local every = O.fakePosRefresh
+  if not spotPose or (every > 0 and now - spotAt >= every) then spotPose, spotAt = real, now end
+  return spotPose
+end
 local function lagSend()
-  if not O.fakeLag then return end
+  if not (O.fakeLag or O.fakePos) then return end
   if lagReal then lagRestore() end
   local _, humanoid, root = parts()
-  if not (root and humanoid and humanoid.Health > 0) then lagForget(); return end
+  if not (root and humanoid and humanoid.Health > 0) then lagForget(); spotPose = nil; return end
   local now = os.clock()
   local real, vel = root.CFrame, root.AssemblyLinearVelocity
   local send, sendVel
-  if O.fakeLagLook == "stutter" then
+  if O.fakePos then                     -- it goes first: held in one spot, there is nothing to lag
+    send, sendVel = lagSpot(now, real, root, humanoid), Vector3.zero
+    if not send then lagGhostPose = nil; return end
+  elseif O.fakeLagLook == "stutter" then
     send, sendVel = lagStutter(now, real, vel)
   else
     lagRecord(now, real, vel)
@@ -9097,9 +9111,15 @@ end
 function Move.lagGhost()
   return lagGhostPose
 end
+-- take the spot again from where you stand now
+function Move.spotHere()
+  spotPose = nil
+end
 
 function Move.define()
   Config.define("move.fakeLag", false)
+  Config.define("move.fakePos", false)
+  Config.define("move.fakePosRefresh", 0)
   Config.define("move.fakeLagLook", "smooth")
   Config.define("move.fakeLagLate", 300)
   Config.define("move.fakeLagSway", 110)
@@ -9133,6 +9153,7 @@ function Move.start()
   O = Config.mirror({ speed = "move.speed", speedValue = "move.speedValue", speedMode = "move.speedMode",
     jump = "move.jump", jumpValue = "move.jumpValue", infJump = "move.infJump", noclip = "move.noclip", clickTp = "move.clickTp",
     gravity = "move.gravity", gravityValue = "move.gravityValue", antiTrip = "move.antiTrip", noCollide = "move.noCollide",
+    fakePos = "move.fakePos", fakePosRefresh = "move.fakePosRefresh",
     fakeLag = "move.fakeLag", fakeLagLook = "move.fakeLagLook", fakeLagSway = "move.fakeLagSway", fakeLagHangEvery = "move.fakeLagHangEvery", fakeLagHang = "move.fakeLagHang", fakeLagLate = "move.fakeLagLate", fakeLagEvery = "move.fakeLagEvery", fakeLagStall = "move.fakeLagStall",
     fakeLagDipEvery = "move.fakeLagDipEvery", fakeLagDipDepth = "move.fakeLagDipDepth",
     fakeLagHold = "move.fakeLagHold", fakeLagJitter = "move.fakeLagJitter", fakeLagSpike = "move.fakeLagSpike" })
@@ -9143,6 +9164,7 @@ function Move.start()
   B.connect(S.RunService.Stepped, lagRestore, "move.fakelag.restore")
   pcall(function() S.RunService:BindToRenderStep("EcstasyFakeLag", Enum.RenderPriority.First.Value, lagRestore) end)
   Config.on("move.fakeLag", function(on) if not on then lagRestore(); lagForget() end end)
+  Config.on("move.fakePos", function() lagRestore(); lagForget(); spotPose = nil end)
   Config.on("move.fakeLagLook", function() lagForget() end)
   B.connect(S.RunService.Stepped, noCollide, "move.nocollide")
   Config.on("move.noclip", function(on) if not on then stopNoclip() end end)
@@ -9300,7 +9322,7 @@ end
 local function frame()
   local o = Vis.o
   local character = B.LP.Character
-  if not (o.enabled and Config.get("move.fakeLag") == true) or not (character and character.Parent) then
+  if not (o.enabled and (Config.get("move.fakeLag") == true or Config.get("move.fakePos") == true)) or not (character and character.Parent) then
     Vis.clear()
     return
   end
@@ -13398,6 +13420,10 @@ B.pages[#B.pages + 1] = function()
       sub:slider({ id = "move.fakeLagJitter", label = "Jump size (stutter)", desc = "Studs you are thrown off the real spot each jump.", min = 0, max = 10, step = 0.5, format = function(v) return v .. " studs" end })
       sub:slider({ id = "move.fakeLagSpike", label = "Fling (stutter)", desc = "The kick on each jump.", min = 0, max = 300, step = 5 })
     end })
+    lag:toggle({ id = "move.fakePos", label = "Fake position (any game)", desc = "Walk around freely while the server, and everyone else, sees you standing where you switched it on. No RakNet needed.", children = function(sub)
+      sub:slider({ id = "move.fakePosRefresh", label = "Move spot every", desc = "Takes a new spot from where you are. 0 keeps the first one.", min = 0, max = 60, step = 1, format = function(v) return v == 0 and "never" or (v .. " s") end })
+    end })
+    lag:button({ id = "move.fakePosHere", label = "Move spot here", desc = "Puts the fake position where you are now. Bind it to a key.", text = "Move", run = function() if B.Move.spotHere then B.Move.spotHere() end end })
     lag:toggle({ id = "move.fakeLagVis", label = "Ghost", desc = "A chams copy of you where the server sees you. Neon is a glowing shell; Original is the plain chams.", children = function(sub)
       sub:segmented({ id = "move.fakeLagVisStyle", label = "Style", tip = "Neon: a glowing shell that breathes. Original: the plain chams.", options = { { "neon", "Neon" }, { "original", "Original" } } })
       sub:color({ id = "move.fakeLagVisColor", label = "Colour", tip = "The ghost's colour." })
@@ -28817,7 +28843,7 @@ local function start(hub)
     tint = false, guns = { "[Rifle]", "[AUG]" }, tracerColor = Color3.fromRGB(255, 45, 45), tintColor = Color3.fromRGB(255, 120, 120),
     speed = false, speedValue = 60, speedWalls = true, jump = false, jumpValue = 75, airJump = false, place = "", frenzy = true,
     voidRoam = true, back = false, cross = true, pounce = true, padTrap = true,
-    priority = "smart", stick = true, threatWeight = 1, spreadWeight = 1.5, salvo = true, salvoWait = SALVO_WAIT, pipeline = true,
+    spotMemory = false, spotLife = 45, priority = "smart", stick = true, threatWeight = 1, spreadWeight = 1.5, salvo = true, salvoWait = SALVO_WAIT, pipeline = true,
     leadBase = LEAD_BASE, leadMult = 2, strafeHeight = 14, strafeSpeed = 1.2, strafeRandom = 0.35, strafeWave = 8,
     cycle = false, cycleEvery = 3, cycleKinds = { "swarm", "orbit", "above" }, facing = "random", yawSpeed = 3, yawOffset = 0,
     hudTargets = true, desync = false, unsync = false, preset = "crowd", smartReload = true, walls = true, noclip = true, bunker = true, flakOpen = true, exposeMax = 0,
@@ -30978,6 +31004,7 @@ local function start(hub)
   local function watch(now)
     for player in pairs(tracks) do
       if player.Parent == nil or not wanted(player, now) then tracks[player], haunts[player], flaks[player], stays[player] = nil, nil, nil, nil end
+      if player.Parent == nil then side.spots[player] = nil end
     end
     for _, player in ipairs(Players:GetPlayers()) do
       if player ~= LP and wanted(player, now) then
@@ -31037,6 +31064,7 @@ local function start(hub)
             local newest = memory[#memory]
             if not newest or now - newest[1] >= HAUNT_STEP then memory[#memory + 1] = { now, torso.Position } end
             while #memory > 1 and now - memory[1][1] > HAUNT_MEMORY do table.remove(memory, 1) end
+            if O.spotMemory and not offMap(torso.Position) then side.spotNote(player, torso.Position, now) end
           end
           local den = dens[player]
           if not den then den = { list = {}, fresh = {}, showings = 0 }; dens[player] = den end
@@ -31269,10 +31297,57 @@ local function start(hub)
     local kept = flaks[player]
     if kept and now - kept.at < HAUNT_STEP and now >= kept.at then return kept.marks end
     kept = { at = now, marks = DH.flak(haunts[player], now, haunt.centre, haunt.radius, math.max(DH.tune.marks, DH.tune.shells)) }
+    if O.spotMemory then kept.marks = side.spotMix(player, kept.marks, haunt.centre, now) end
     flaks[player] = kept
     return kept.marks
   end
   side.flakMarks = side.flakOf
+
+  -- ---- spot memory: places a target keeps coming back to ----
+  side.spots = setmetatable({}, { __mode = "k" })
+  do
+  local SPOT_GAP, SPOT_TOP, SPOT_TRUST, SPOT_MOST, SPOT_REACH, SPOT_USE = 0.5, 8, 2, 24, 150, 3
+  local function faded(spot, now)
+    return spot.visits * 0.5 ^ ((now - spot.seen) / math.max(O.spotLife, 1))
+  end
+  function side.spotNote(player, at, now)
+    local list = side.spots[player]
+    if not list then list = {}; side.spots[player] = list end
+    local weakest, least = nil, math.huge
+    for index, spot in ipairs(list) do
+      if (spot.at - at).Magnitude <= HAUNT_COVER then
+        -- only a fresh arrival counts, standing still does not pile up
+        if now - spot.seen > SPOT_GAP then spot.visits = math.min(faded(spot, now) + 1, SPOT_TOP) else spot.visits = faded(spot, now) end
+        spot.at, spot.seen = spot.at:Lerp(at, 0.2), now
+        return
+      end
+      local weight = faded(spot, now)
+      if weight < least then weakest, least = index, weight end
+    end
+    if #list >= SPOT_MOST then table.remove(list, weakest) end
+    list[#list + 1] = { at = at, visits = 1, seen = now }
+  end
+  function side.spotMix(player, marks, centre, now)
+    local found = {}
+    for _, spot in ipairs(side.spots[player] or {}) do
+      local weight = faded(spot, now)
+      if weight >= SPOT_TRUST and (spot.at - centre).Magnitude <= SPOT_REACH then found[#found + 1] = { spot.at, weight } end
+    end
+    if #found == 0 then return marks end
+    table.sort(found, function(a, b) return a[2] > b[2] end)
+    local out = {}
+    for index = 1, math.min(#found, SPOT_USE) do out[#out + 1] = found[index][1] end
+    for _, mark in ipairs(marks or {}) do
+      local fresh = true
+      for index = 1, math.min(#found, SPOT_USE) do
+        if (found[index][1] - mark).Magnitude < HAUNT_APART then fresh = false; break end
+      end
+      if fresh then out[#out + 1] = mark end
+    end
+    out.every = true
+    return out
+  end
+  end
   local killedAt = {}
   function side.threat(player, now)
     local character = player.Character
@@ -35265,6 +35340,9 @@ local function ragebotPage(hub)
     aim:slider({ id = "dahood.threatWeight", label = "Threat weight", desc = "Smart: how much a gun out, a shot or aim at you counts.", min = 0, max = 10, step = 0.1, default = 1 })
     aim:slider({ id = "dahood.spreadWeight", label = "Spread weight", desc = "Smart: how much one not killed lately counts.", min = 0, max = 10, step = 0.1, default = 1.5 })
     aim:toggle({ id = "dahood.stick", label = "Stick to target", desc = "Keeps on a target once a stay has begun.", default = true })
+    aim:toggle({ id = "dahood.spotMemory", label = "Spot memory", desc = "Against one who keeps hopping: also shoots the places they keep coming back to.", default = false, children = function(sub)
+      sub:slider({ id = "dahood.spotLife", label = "Forget after", desc = "How long until an unvisited spot counts half as much.", min = 10, max = 180, step = 5, default = 45, suffix = " s" })
+    end })
     aim:toggle({ id = "dahood.salvo", label = "Salvo", desc = "Each gun's next shot goes at someone else in reach.", default = true, children = function(sub)
       sub:slider({ id = "dahood.salvoWait", label = "Salvo wait", desc = "How long a held shot may wait for one that stands.", min = 0, max = SALVO_WAIT, step = 0.05, default = SALVO_WAIT, suffix = " s" })
     end })
@@ -40218,10 +40296,8 @@ local B = B or ...
 local S, util, Motion, UI, Config, Window, Assets = B.S, B.util, B.Motion, B.UI, B.Config, B.Window, B.Assets
 local DH = B.DaHood
 
-local HIT_SOUNDS = { { "off", "None" }, { "tick", "Tick" }, { "pop", "Pop" }, { "blip", "Blip" }, { "clack", "Clack" }, { "snap", "Snap" }, { "chirp", "Chirp" },
-  { "thud", "Thud" }, { "punch", "Punch" }, { "bell", "Bell" }, { "ding", "Ding" }, { "glass", "Glass" }, { "coin", "Coin" }, { "zap", "Zap" } }
-local KNOCK_SOUNDS = { { "off", "None" }, { "kill_chime", "Chime" }, { "kill_bass", "Bass drop" }, { "kill_coins", "Coins" }, { "kill_gong", "Gong" }, { "kill_sweep", "Sweep" },
-  { "bell", "Bell" }, { "glass", "Glass" }, { "punch", "Punch" } }
+local HIT_SOUNDS = { { "off", "None" } }
+local KNOCK_SOUNDS = { { "off", "None" } }
 local STYLES = { { "cross", "Cross" }, { "plus", "Plus" }, { "ring", "Ring" }, { "burst", "Burst" }, { "square", "Square" } }
 local VOICES = 3
 local STREAK = 1.2
@@ -40230,42 +40306,46 @@ local MARKS = 28
 
 local fx = { hits = 0, knocks = 0, HIT_SOUNDS = HIT_SOUNDS, KNOCK_SOUNDS = KNOCK_SOUNDS, STYLES = STYLES }
 DH.fx = fx
+-- Roblox-hosted hit sounds (from dah_normal.lua): listed as "rbx: name" in the hit, head, knock and shot lists, nothing to download. These are the only hit sounds.
+fx.RBX = {}
+for _, item in ipairs({
+  { "gamesense", "Gamesense", 4817809188 },
+  { "neverlose", "Neverlose", 6565370984 },
+  { "bameware", "Bameware", 6565367558 },
+  { "rifk7", "RIFK7", 9102080552 },
+  { "bubble", "Bubble", 9102092728 },
+  { "minecraft", "Minecraft", 131197435969853 },
+  { "cod", "Cod", 160432334 },
+  { "rust", "Rust", 6565371338 },
+  { "sparkle", "Sparkle", 110241936966089 },
+  { "bow", "Bow Hit", 1053296915 },
+  { "tf2", "TF2 Hitsound", 3455144981 },
+  { "mm2", "MM2", 296102734 },
+}) do
+  local key = "rbx:" .. item[1]
+  fx.RBX[key] = "rbxassetid://" .. string.format("%.0f", item[3])
+  HIT_SOUNDS[#HIT_SOUNDS + 1] = { key, "rbx: " .. item[2] }
+  KNOCK_SOUNDS[#KNOCK_SOUNDS + 1] = { key, "rbx: " .. item[2] }
+end
 
 local function start()
   local api = DH.api
   local LP = B.LP
   local O
-  fx.own = 0
-  local has = {}
-  for _, file in ipairs(B.fs.list(B.fs.path("hitsounds"))) do
-    local base, kind = string.match(file, "([^/]+)%.(%w+)$")
-    kind = kind and string.lower(kind)
-    if base and (kind == "mp3" or kind == "ogg" or kind == "wav") then
-      local label = string.gsub(string.gsub(base, "^Nebula_", ""), "_", " ")
-      local key = "file:" .. base .. "." .. kind
-      HIT_SOUNDS[#HIT_SOUNDS + 1] = { key, label }
-      KNOCK_SOUNDS[#KNOCK_SOUNDS + 1] = { key, label }
-      has[key] = true
-      fx.own += 1
-    end
-  end
   local map = {}
-  local function pickFile(names, fallback)
-    for _, name in ipairs(names) do
-      local key = "file:" .. name
-      if has[key] then return key end
-    end
-    return fallback
-  end
-  for id, default in pairs({ hitSound = pickFile({ "skeet.wav", "cod.wav", "Beep1.wav", "quake.wav", "stapler.wav" }, "tick"),
-    headSound = pickFile({ "rust_headshot.wav", "Nebula_RustHeadshot.mp3", "dsr-1.wav", "mgs.wav", "copperbell.wav" }, "glass"),
-    knockSound = pickFile({ "neverlose.wav", "fatality.wav", "basshit.wav", "zingtrio.wav", "Metal.wav" }, "kill_chime"),
+  for id, default in pairs({ hitSound = "rbx:gamesense", headSound = "rbx:neverlose", knockSound = "rbx:bameware",
     hitVolume = 60, hitPitch = true, marker = true, markerStyle = "cross",
     markerSize = 16, markerTime = 0.4, markerWorld = true, markerColor = Color3.fromRGB(255, 255, 255), markerHead = Color3.fromRGB(255, 209, 102),
     markerKnock = Color3.fromRGB(255, 84, 84), damage = true, card = true,
     hitSparks = false, sparkCount = 14, sparkBright = 100, sparkColor = Color3.fromRGB(255, 170, 50),
     shotSound = "off", shotVolume = 50, muteGuns = "auto", muteAll = false, muteHit = true,
-    oneTapBanner = true, hitGhost = false, hitGhostColor = Color3.fromRGB(255, 80, 120), hitGhostLife = 1.2, ring = false, ringColor = Color3.fromRGB(255, 70, 110) }) do
+    oneTapBanner = true, hitGhost = false, hitGhostColor = Color3.fromRGB(255, 80, 120), hitGhostLife = 1.2, ring = false, ringColor = Color3.fromRGB(255, 70, 110),
+    hitBones = false, hitBonesColor = Color3.fromRGB(170, 140, 255), hitBonesLife = 1,
+    hitFlash = false, hitFlashColor = Color3.fromRGB(255, 255, 255), hitFlashPower = 18,
+    armorBurst = false, armorBurstColor = Color3.fromRGB(88, 166, 255),
+    aimLine = false, aimLineColor = Color3.fromRGB(255, 255, 255), aimLineFrom = "bottom",
+    hitShapes = false, hitShapesKind = "bubble", hitShapesColor = Color3.fromRGB(133, 220, 255), hitGhostMaterial = "forcefield",
+    gunLook = false, gunLookColor = Color3.fromRGB(150, 110, 255), gunLookMaterial = "forcefield" }) do
     Config.define("dahood." .. id, default)
     map[id] = "dahood." .. id
   end
@@ -40273,7 +40353,10 @@ local function start()
   fx.options = O
   for _, id in ipairs({ "hitSound", "headSound", "knockSound", "shotSound" }) do
     local chosen = O[id]
-    if type(chosen) == "string" and string.sub(chosen, 1, 5) == "file:" and not has[chosen] then Config.set("dahood." .. id, id == "shotSound" and "off" or "tick", true) end
+    -- (a saved pick from the old lists: put on the new default)
+    if type(chosen) == "string" and chosen ~= "off" and not fx.RBX[chosen] then
+      Config.set("dahood." .. id, ({ hitSound = "rbx:gamesense", headSound = "rbx:neverlose", knockSound = "rbx:bameware", shotSound = "off" })[id], true)
+    end
   end
 
   -- ---- sound ----
@@ -40282,7 +40365,7 @@ local function start()
   local function play(name, volume, speed)
     if not name or name == "off" or volume <= 0 then return false end
     local id
-    if string.sub(name, 1, 5) == "file:" then id = Assets.id("hitsounds/" .. string.sub(name, 6)) else id = Assets.sound("hit_" .. name) end
+    id = fx.RBX[name]
     if not id then return false end
     if not (host and host.Parent) then
       host = Instance.new("Folder")
@@ -40525,7 +40608,7 @@ local function start()
         if ok and copy then
           copy:ClearAllChildren()
           copy.Anchored, copy.CanCollide, copy.CanQuery, copy.CanTouch, copy.CastShadow, copy.Massless = true, false, false, false, false, true
-          copy.Material = Enum.Material.ForceField
+          copy.Material = (O.hitGhostMaterial == "neon" and Enum.Material.Neon) or (O.hitGhostMaterial == "glass" and Enum.Material.Glass) or Enum.Material.ForceField
           copy.Color = O.hitGhostColor
           copy.Transparency = 0.15
           copy.CFrame = part.CFrame
@@ -40617,6 +40700,7 @@ local function start()
       end
       if O.marker then mark(O.markerStyle, head and O.markerHead or O.markerColor, O.markerSize, O.markerTime, x, y, anchor) end
       if O.hitGhost and victim then fx.ghost(victim.Character) end
+      if fx.struck then fx.struck(victim and victim.Character) end
       if O.damage and amount >= 0.5 then
         local entry = figure(string.format("-%d", math.floor(amount + 0.5)), head and O.markerHead or O.markerColor, x, y - O.markerSize, anchor and (anchor + Vector3.new(0, 1.6, 0)) or nil)
         entry.x, entry.y = x, y - O.markerSize
@@ -40625,6 +40709,222 @@ local function start()
   end
   DH.onHit:connect(onHit)
   fx.onHit = onHit
+
+  -- ---- extra hit and aim visuals ----
+  do
+    local BONES = {
+      { "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
+      { "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" }, { "LeftLowerArm", "LeftHand" },
+      { "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" }, { "RightLowerArm", "RightHand" },
+      { "LowerTorso", "LeftUpperLeg" }, { "LeftUpperLeg", "LeftLowerLeg" }, { "LeftLowerLeg", "LeftFoot" },
+      { "LowerTorso", "RightUpperLeg" }, { "RightUpperLeg", "RightLowerLeg" }, { "RightLowerLeg", "RightFoot" },
+    }
+    local function neon(size, cframe, color)
+      local part = Instance.new("Part")
+      part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = true, false, false, false, false
+      part.Material, part.Color, part.Size, part.CFrame = Enum.Material.Neon, color, size, cframe
+      part.Parent = api.folder
+      return part
+    end
+    local function fade(pieces, life, move)
+      Motion.tween(life, Motion.ease.linear, function(p)
+        for index, piece in ipairs(pieces) do
+          if piece.Parent then
+            piece.Transparency = p
+            if move then move(piece, index, p) end
+          end
+        end
+      end, function()
+        for _, piece in ipairs(pieces) do piece:Destroy() end
+      end)
+    end
+
+    local live = 0
+    local shaping = 0
+    local function shapes(at, color, big)
+      if shaping >= 8 or not (api.folder and api.folder.Parent) then return end
+      local kind, scale = O.hitShapesKind, big and 1.8 or 1
+      local pieces, ways, life = {}, {}, 0.5
+      if kind == "orbs" then
+        for index = 1, big and 16 or 9 do
+          local yaw, up = math.random() * math.pi * 2, math.random() * 2 - 0.6
+          ways[index] = Vector3.new(math.cos(yaw), up, math.sin(yaw)).Unit * (2 + math.random() * 2.5) * scale
+          local orb = neon(Vector3.new(0.35, 0.35, 0.35), CFrame.new(at), color)
+          orb.Shape = Enum.PartType.Ball
+          pieces[index] = orb
+        end
+        life = 0.7
+      elseif kind == "rings" then
+        for index = 1, 2 do
+          local ring = neon(Vector3.new(0.05, 1, 1), CFrame.new(at) * CFrame.Angles(0, 0, math.pi / 2), color)
+          ring.Shape, ring.Material = Enum.PartType.Cylinder, Enum.Material.ForceField
+          pieces[index] = ring
+        end
+      else
+        local ball = neon(Vector3.new(1, 1, 1), CFrame.new(at), color)
+        ball.Shape, ball.Material = Enum.PartType.Ball, Enum.Material.ForceField
+        pieces[1] = ball
+      end
+      shaping += 1
+      task.delay(life, function() shaping -= 1 end)
+      fade(pieces, life, function(piece, index, p)
+        local out = 1 - (1 - p) * (1 - p)
+        if kind == "orbs" then
+          piece.CFrame = CFrame.new(at + ways[index] * out + Vector3.new(0, 1.5 * p, 0))
+        elseif kind == "rings" then
+          local wide = 1 + (index == 1 and 8 or 5) * out * scale
+          piece.Size = Vector3.new(0.05, wide, wide)
+        else
+          local wide = 1 + 5 * out * scale
+          piece.Size = Vector3.new(wide, wide, wide)
+        end
+      end)
+    end
+    local function middleOf(character)
+      return character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")
+    end
+
+    local function skeleton(character, color)
+      if live >= 6 or not (api.folder and api.folder.Parent) then return end
+      local pieces = {}
+      for _, pair in ipairs(BONES) do
+        local a, b = character:FindFirstChild(pair[1]), character:FindFirstChild(pair[2])
+        if a and b then
+          local from, to = a.Position, b.Position
+          local length = (to - from).Magnitude
+          if length > 0.05 and length < 8 then
+            pieces[#pieces + 1] = neon(Vector3.new(0.1, 0.1, length), CFrame.lookAt((from + to) / 2, to), color or O.hitBonesColor)
+          end
+        end
+      end
+      if #pieces == 0 then return end
+      live += 1
+      fade(pieces, math.max(O.hitBonesLife, 0.1))
+      task.delay(math.max(O.hitBonesLife, 0.1), function() live -= 1 end)
+    end
+
+    local wash = UI.frame(layer, { Name = "Flash", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
+    local washTurn = 0
+    local function flash()
+      washTurn += 1
+      local mine = washTurn
+      local strength = math.clamp(O.hitFlashPower / 100, 0, 0.6)
+      wash.BackgroundColor3 = O.hitFlashColor
+      Motion.tween(0.25, Motion.ease.outCubic, function(p)
+        if mine == washTurn and wash.Parent then wash.BackgroundTransparency = 1 - strength * (1 - p) end
+      end)
+    end
+
+    local struckAt = setmetatable({}, { __mode = "k" })
+    local brokeAt = setmetatable({}, { __mode = "k" })
+    local lastArmor = setmetatable({}, { __mode = "k" })
+    local function burst(character)
+      local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")
+      if not (torso and api.folder and api.folder.Parent) then return end
+      local at = torso.Position
+      local pieces, ways = {}, {}
+      for index = 1, 24 do
+        local yaw, up = math.random() * math.pi * 2, math.random() * 2 - 1
+        ways[index] = Vector3.new(math.cos(yaw), up, math.sin(yaw)) * (3 + math.random() * 3)
+        pieces[index] = neon(Vector3.new(0.35, 0.35, 0.05), CFrame.new(at), O.armorBurstColor)
+      end
+      fade(pieces, 0.7, function(piece, index, p)
+        piece.CFrame = CFrame.new(at + ways[index] * p - Vector3.new(0, 4 * p * p, 0)) * CFrame.Angles(p * 8 + index, p * 6, 0)
+      end)
+    end
+    local function breakCheck(character, now)
+      if struckAt[character] and brokeAt[character] and now - struckAt[character] < 1 and now - brokeAt[character] < 1 then
+        brokeAt[character] = nil
+        burst(character)
+      end
+    end
+
+    function fx.struck(character)
+      if O.hitFlash then flash() end
+      if not (character and character.Parent) then return end
+      if O.hitBones then skeleton(character) end
+      local torso = O.hitShapes and middleOf(character)
+      if torso then shapes(torso.Position, O.hitShapesColor) end
+      struckAt[character] = os.clock()
+      if O.armorBurst then breakCheck(character, os.clock()) end
+    end
+
+    -- a knock you landed gets the knock colour
+    DH.onKnocked:connect(function(player)
+      task.delay(0.15, function()
+        local character = B.alive and player.Character
+        if not (character and struckAt[character] and os.clock() - struckAt[character] < 1) then return end
+        local torso = O.hitShapes and middleOf(character)
+        if torso then shapes(torso.Position, O.markerKnock, true) end
+        if O.hitBones then skeleton(character, O.markerKnock) end
+      end)
+    end)
+
+    local line = UI.frame(layer, { Name = "AimLine", AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 0.25 })
+    line.Visible = false
+    local function aimLine()
+      local whom = O.aimLine and ((DH.on and DH.target) or (DH.combat and DH.combat.target)) or nil
+      local character = whom and typeof(whom) == "Instance" and whom:IsA("Player") and whom.Character
+      local torso = character and (character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart"))
+      local camera = workspace.CurrentCamera
+      local point = torso and camera and camera:WorldToViewportPoint(torso.Position)
+      if not (point and point.Z > 0) then line.Visible = false; return end
+      local view = B.viewport()
+      local from = Vector2.new(view.X * 0.5, O.aimLineFrom == "center" and view.Y * 0.5 or view.Y)
+      local way = Vector2.new(point.X, point.Y) - from
+      local middle = from + way / 2
+      line.Position = UDim2.fromOffset(middle.X, middle.Y)
+      line.Size = UDim2.fromOffset(way.Magnitude, 1)
+      line.Rotation = math.deg(math.atan2(way.Y, way.X))
+      line.BackgroundColor3 = O.aimLineColor
+      line.Visible = true
+    end
+
+    local LOOKS = { forcefield = Enum.Material.ForceField, neon = Enum.Material.Neon, glass = Enum.Material.Glass }
+    local worn = {}
+    local function unwear()
+      for part, was in pairs(worn) do
+        if part.Parent then part.Material, part.Color = was[1], was[2] end
+      end
+      table.clear(worn)
+    end
+    local function gunLook()
+      local character = LP.Character
+      local tool = O.gunLook and character and character:FindFirstChildOfClass("Tool")
+      if not (tool and tool:FindFirstChild("Ammo")) then unwear(); return end
+      for part in pairs(worn) do
+        if not part:IsDescendantOf(tool) then unwear(); break end
+      end
+      for _, part in ipairs(tool:GetDescendants()) do
+        if part:IsA("BasePart") and part.Transparency < 1 then
+          if not worn[part] then worn[part] = { part.Material, part.Color } end
+          part.Material, part.Color = LOOKS[O.gunLookMaterial] or Enum.Material.ForceField, O.gunLookColor
+        end
+      end
+    end
+    B.onUnload:connect(unwear)
+
+    local lastSlow, lastArmorScan = 0, 0
+    B.connect(S.RunService.RenderStepped, function()
+      aimLine()
+      local now = os.clock()
+      if now - lastSlow >= 0.25 then lastSlow = now; gunLook() end
+      if O.armorBurst and now - lastArmorScan >= 0.1 then
+        lastArmorScan = now
+        for _, player in ipairs(S.Players:GetPlayers()) do
+          local character = player ~= LP and player.Character
+          if character then
+            local armor = api.armorOf(character)
+            if (lastArmor[character] or 0) > 0 and armor <= 0 then
+              brokeAt[character] = now
+              breakCheck(character, now)
+            end
+            lastArmor[character] = armor
+          end
+        end
+      end
+    end, "dahood.extraVisuals")
+  end
 
   -- ---- one tap ----
   fx.oneTaps, fx.tapRun = 0, 0
@@ -40731,23 +41031,38 @@ local function start()
     end
   end)
   local GUN_SOUNDS = { ShootSound = true, MG = true, DefaultShoot = true, NoAmmo = true }
-  local GAME_VOLUME = { ShootSound = 0.5, MG = 0.5, DefaultShoot = 0.5, NoAmmo = 0.4 }
-  local hushed = {}
+  -- (done with SoundGroups: the game can set a Sound's Volume whenever it likes, and a copy it makes of the sound keeps the group)
+  local function newGroup(volume)
+    local group = Instance.new("SoundGroup")
+    group.Name = util.randomName()
+    group.Volume = volume
+    group.Parent = S.SoundService
+    B.own(group)
+    return group
+  end
+  local muted, level = newGroup(0), newGroup(1)
+  local hushed = {}               -- sound -> the group it had before (false: none)
   local wired = {}
   local function mineOf(sound)
     local me, pack = B.character(), LP:FindFirstChildOfClass("Backpack")
     return (me ~= nil and sound:IsDescendantOf(me)) or (pack ~= nil and sound:IsDescendantOf(pack))
   end
   local function quiet() return O.muteGuns == "always" or (O.muteGuns == "auto" and (DH.on or DH.farming == true)) end
-  local function hush(sound)
-    if hushed[sound] == nil then hushed[sound] = sound.Volume > 0 and sound.Volume or (GAME_VOLUME[sound.Name] or 0.5) end
-    if sound.Volume ~= 0 then sound.Volume = 0 end
+  local function put(sound, group)
+    if hushed[sound] == nil then
+      local had = sound.SoundGroup
+      hushed[sound] = (had ~= muted and had ~= level and had) or false
+    end
+    if sound.SoundGroup ~= group then sound.SoundGroup = group end
+  end
+  local function giveBack(sound)
+    local had = hushed[sound]
+    if had == nil then return end
+    hushed[sound] = nil
+    if sound.Parent then sound.SoundGroup = had or nil end
   end
   local function unhush()
-    for sound, volume in pairs(hushed) do
-      if sound.Parent then sound.Volume = volume end
-    end
-    table.clear(hushed)
+    for sound in pairs(hushed) do giveBack(sound) end
   end
   local function tend(sound)
     if not (sound:IsA("Sound") and GUN_SOUNDS[sound.Name]) then return end
@@ -40755,19 +41070,22 @@ local function start()
     if sound.Name == "ShootSound" and mine and not wired[sound] then
       wired[sound] = sound.Played:Connect(B.safe("dahood.shot", function() if not DH.on then shot() end end))
     end
-    if quiet() and (mine or O.muteAll) then hush(sound) end
+    -- Mute all is every gun by itself; Mute guns is yours; otherwise yours follow the Gun sounds volume (50% = as the game has it)
+    level.Volume = O.shotVolume / 50
+    if O.muteAll or (mine and quiet()) then put(sound, muted)
+    elseif mine and O.shotVolume ~= 50 then put(sound, level)
+    else giveBack(sound) end
   end
   local function sweep()
-    local on = quiet()
-    if not on then unhush() end
+    level.Volume = O.shotVolume / 50
     for sound in pairs(hushed) do
-      if not sound.Parent then hushed[sound] = nil end
+      if sound.Parent then tend(sound) else hushed[sound] = nil end
     end
     for sound, link in pairs(wired) do
       if not sound.Parent then link:Disconnect(); wired[sound] = nil end
     end
     local roots = { B.character(), LP:FindFirstChildOfClass("Backpack") }
-    if on and O.muteAll then
+    if O.muteAll then
       for _, player in ipairs(S.Players:GetPlayers()) do
         if player ~= LP and player.Character then roots[#roots + 1] = player.Character end
       end
@@ -40793,7 +41111,7 @@ local function start()
   end
   fx.sweep = sweep
   Motion.every(sweep, 3, "dahood.hush")
-  for _, id in ipairs({ "dahood.on", "dahood.cash", "dahood.muteGuns", "dahood.muteAll", "dahood.muteHit", "dahood.hitSound" }) do
+  for _, id in ipairs({ "dahood.on", "dahood.cash", "dahood.muteGuns", "dahood.muteAll", "dahood.muteHit", "dahood.hitSound", "dahood.shotVolume" }) do
     Config.on(id, function() task.defer(function() if B.alive then B.try("dahood.hush", sweep) end end) end)
   end
   B.connect(workspace.DescendantAdded, function(item)
@@ -40869,10 +41187,10 @@ end
 
 local function display(page)
   local DHfx = B.DaHood.fx
-  local sound = page:section({ title = "Hit sounds", icon = "volume-2", desc = "Only you hear them. Drop .wav / .mp3 / .ogg in the executor workspace folder Ecstasy/hitsounds — they show up in the lists below." })
-  sound:dropdown({ id = "dahood.hitSound", label = "Body hit", tip = "Sound when you hit someone.", options = DHfx.HIT_SOUNDS, default = "tick" })
-  sound:dropdown({ id = "dahood.headSound", label = "Head hit", desc = "None: the body sound.", options = DHfx.HIT_SOUNDS, default = "glass" })
-  sound:dropdown({ id = "dahood.knockSound", label = "Knock", tip = "Sound when you knock someone.", options = DHfx.KNOCK_SOUNDS, default = "kill_chime" })
+  local sound = page:section({ title = "Hit sounds", icon = "volume-2", desc = "Only you hear them." })
+  sound:dropdown({ id = "dahood.hitSound", label = "Body hit", tip = "Sound when you hit someone.", options = DHfx.HIT_SOUNDS, default = "rbx:gamesense" })
+  sound:dropdown({ id = "dahood.headSound", label = "Head hit", desc = "None: the body sound.", options = DHfx.HIT_SOUNDS, default = "rbx:neverlose" })
+  sound:dropdown({ id = "dahood.knockSound", label = "Knock", tip = "Sound when you knock someone.", options = DHfx.KNOCK_SOUNDS, default = "rbx:bameware" })
   sound:slider({ id = "dahood.hitVolume", label = "Volume", tip = "How loud hit sounds are.", min = 0, max = 100, step = 5, default = 60, suffix = "%" })
   sound:toggle({ id = "dahood.hitPitch", label = "Pitch up", desc = "Each hit in a run sounds a little higher.", default = true })
   sound:toggle({ id = "dahood.muteHit", label = "Mute hit", desc = "Hushes the game's own hit sound.", default = true })
@@ -40881,8 +41199,8 @@ local function display(page)
   end
 
   local guns = page:section({ title = "Gun sounds", icon = "music", desc = "What a shot sounds like, to you." })
-  guns:dropdown({ id = "dahood.shotSound", label = "Shot sound", desc = "Played as each shot is fired. No gun samples? Leave off and Mute guns, or pick a short click from your hitsound pack.", options = DHfx.HIT_SOUNDS, default = "off" })
-  guns:slider({ id = "dahood.shotVolume", label = "Volume", tip = "How loud your shot sounds are.", min = 0, max = 100, step = 5, default = 50, suffix = "%" })
+  guns:dropdown({ id = "dahood.shotSound", label = "Shot sound", desc = "Played as each shot is fired. To hear only this one, set Mute guns to Always.", options = DHfx.HIT_SOUNDS, default = "off" })
+  guns:slider({ id = "dahood.shotVolume", label = "Volume", tip = "How loud your gun is. 50% is the game's own level, 0 is silent, 100% is double.", min = 0, max = 100, step = 5, default = 50, suffix = "%" })
   guns:segmented({ id = "dahood.muteGuns", label = "Mute guns", desc = "Auto: while the ragebot or cash round runs.",
     options = { { "off", "Off" }, { "auto", "Auto" }, { "always", "Always" } }, default = "auto", width = 190 })
   guns:toggle({ id = "dahood.muteAll", label = "Mute all", tip = "Silences every gun sound.", default = false })
@@ -40913,11 +41231,35 @@ local function display(page)
   end })
   marks:toggle({ id = "dahood.card", label = "Target card", desc = "Health, armor and gun of who you are hitting.", default = true })
   marks:toggle({ id = "dahood.hitGhost", label = "Hit ghost", desc = "A see-through copy of them where each hit landed.", default = false, children = function(sub)
+    sub:segmented({ id = "dahood.hitGhostMaterial", label = "Material", tip = "What the copy is made of.", options = { { "forcefield", "Forcefield" }, { "neon", "Neon" }, { "glass", "Glass" } }, default = "forcefield", width = 210 })
     sub:color({ id = "dahood.hitGhostColor", label = "Colour", tip = "The colour of the hit ghost.", default = Color3.fromRGB(255, 80, 120) })
     sub:slider({ id = "dahood.hitGhostLife", label = "Stays for", tip = "How long the hit ghost stays.", min = 0.2, max = 4, step = 0.1, default = 1.2, suffix = " s" })
   end })
   marks:toggle({ id = "dahood.ring", label = "Target ring", desc = "A ring at the feet of whom you are on.", default = false, children = function(sub)
     sub:color({ id = "dahood.ringColor", label = "Colour", tip = "The target ring's colour.", default = Color3.fromRGB(255, 70, 110) })
+  end })
+  marks:toggle({ id = "dahood.hitBones", label = "Hit skeleton", desc = "Their skeleton flashes where each hit landed.", default = false, children = function(sub)
+    sub:color({ id = "dahood.hitBonesColor", label = "Colour", tip = "The colour of the skeleton.", default = Color3.fromRGB(170, 140, 255) })
+    sub:slider({ id = "dahood.hitBonesLife", label = "Stays for", tip = "How long the skeleton stays.", min = 0.2, max = 4, step = 0.1, default = 1, suffix = " s" })
+  end })
+  marks:toggle({ id = "dahood.hitShapes", label = "Hit particles", desc = "A shape bursts off them on each hit, bigger on your knocks. Works alongside Hit sparks.", default = false, children = function(sub)
+    sub:segmented({ id = "dahood.hitShapesKind", label = "Shape", tip = "What bursts off.", options = { { "bubble", "Bubble" }, { "orbs", "Orbs" }, { "rings", "Rings" } }, default = "bubble", width = 200 })
+    sub:color({ id = "dahood.hitShapesColor", label = "Colour", tip = "The colour of the shape.", default = Color3.fromRGB(133, 220, 255) })
+  end })
+  marks:toggle({ id = "dahood.hitFlash", label = "Hit flash", desc = "The screen flashes lightly when you hit.", default = false, children = function(sub)
+    sub:color({ id = "dahood.hitFlashColor", label = "Colour", tip = "The flash colour.", default = Color3.fromRGB(255, 255, 255) })
+    sub:slider({ id = "dahood.hitFlashPower", label = "Strength", tip = "How strong the flash is.", min = 5, max = 60, step = 1, default = 18, suffix = "%" })
+  end })
+  marks:toggle({ id = "dahood.armorBurst", label = "Armor break", desc = "Shards fly off when your hit breaks their armor.", default = false, children = function(sub)
+    sub:color({ id = "dahood.armorBurstColor", label = "Colour", tip = "The shard colour.", default = Color3.fromRGB(88, 166, 255) })
+  end })
+  marks:toggle({ id = "dahood.aimLine", label = "Target line", desc = "A line to whom you are on.", default = false, children = function(sub)
+    sub:segmented({ id = "dahood.aimLineFrom", label = "Starts at", tip = "Where the line starts.", options = { { "bottom", "Bottom" }, { "center", "Centre" } }, default = "bottom", width = 160 })
+    sub:color({ id = "dahood.aimLineColor", label = "Colour", tip = "The line colour.", default = Color3.fromRGB(255, 255, 255) })
+  end })
+  marks:toggle({ id = "dahood.gunLook", label = "Gun material", desc = "Changes how your held gun looks. Only you see it.", default = false, children = function(sub)
+    sub:segmented({ id = "dahood.gunLookMaterial", label = "Material", tip = "What the gun is made of.", options = { { "forcefield", "Forcefield" }, { "neon", "Neon" }, { "glass", "Glass" } }, default = "forcefield", width = 210 })
+    sub:color({ id = "dahood.gunLookColor", label = "Colour", tip = "The gun's colour.", default = Color3.fromRGB(150, 110, 255) })
   end })
 end
 
@@ -45829,6 +46171,382 @@ end
 
 DH.parts[#DH.parts + 1] = { id = "who", start = start, ragebot = ragebot }
 end
+
+--[[
+-- ============================================================================
+--  dahood_fakepos.lua   |   fake position: walk where the server does not think
+--                          you are (RakNet desync), and mark the spot it holds
+-- ============================================================================
+do -- dahood_fakepos.lua
+local B = B or ...
+local S, UI, Config, Window = B.S, B.UI, B.Config, B.Window
+local DH = B.DaHood
+
+local raknet_ = type(raknet) == "table" and raknet or nil
+local canRun = raknet_ ~= nil and type(raknet_.add_send_hook) == "function" and type(raknet_.remove_send_hook) == "function"
+
+local ICON_ALPHA = 0.55
+local GLOW_ALPHA = 0.92
+local BACK_ALPHA = 0.85
+
+local fake = {
+  on = false,
+  desyncing = false,
+  sitting = false,
+  seated = false,
+  fakePos = nil,
+  refreshAt = 0,
+  cooldown = nil,
+  notify = false,
+  sendHook = nil,
+  total = 0,
+  packets = {},
+}
+
+-- ---- the marker ----
+local indicatorLayer, glow, circle, icon, iconStroke
+local lastScreen, visible = nil, false
+
+local function showIndicator(on)
+  if glow then glow.Visible = on end
+  if circle then circle.Visible = on end
+  if icon then icon.Visible = on end
+  visible = on
+end
+
+local function buildIndicator()
+  if indicatorLayer then return end
+  indicatorLayer = UI.frame(B.screen(8010, "FakePos"), { Name = "Layer", Size = UDim2.fromScale(1, 1) })
+  local function disc(color, alpha)
+    local f = Instance.new("Frame")
+    f.BackgroundColor3 = color
+    f.BackgroundTransparency = 1 - alpha
+    f.BorderSizePixel = 0
+    f.AnchorPoint = Vector2.new(0.5, 0.5)
+    f.Visible = false
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0.5, 0)
+    c.Parent = f
+    f.Parent = indicatorLayer
+    return f
+  end
+  glow = disc(Config.get("dahood.fakePosGlowColor") or Color3.new(0, 0, 0), GLOW_ALPHA)
+  circle = disc(Config.get("dahood.fakePosBackColor") or Color3.new(0, 0, 0), BACK_ALPHA)
+  icon = Instance.new("Frame")
+  icon.BackgroundTransparency = 1
+  icon.BorderSizePixel = 0
+  icon.AnchorPoint = Vector2.new(0.5, 0.5)
+  icon.Visible = false
+  local round = Instance.new("UICorner")
+  round.CornerRadius = UDim.new(0.5, 0)
+  round.Parent = icon
+  iconStroke = Instance.new("UIStroke")
+  iconStroke.Thickness = 2
+  iconStroke.Color = Config.get("dahood.fakePosIconColor") or Color3.fromRGB(181, 255, 246)
+  iconStroke.Transparency = 1 - ICON_ALPHA
+  iconStroke.Parent = icon
+  icon.Parent = indicatorLayer
+end
+
+local function updateColors()
+  if glow then glow.BackgroundColor3 = Config.get("dahood.fakePosGlowColor") or Color3.new(0, 0, 0) end
+  if circle then circle.BackgroundColor3 = Config.get("dahood.fakePosBackColor") or Color3.new(0, 0, 0) end
+  if iconStroke then iconStroke.Color = Config.get("dahood.fakePosIconColor") or Color3.fromRGB(181, 255, 246) end
+end
+
+-- ---- the built-in method (no RakNet) ----
+-- After each physics step, just before the body is sent off, it is put at the held spot; it is put back before the next frame is drawn or
+-- simulated, so on this screen nothing moves. Anything that moved the body in between (a speed option) keeps its move.
+local pose = { real = nil, vel = nil, sent = nil, sentVel = nil, body = nil }
+local function poseRestore()
+  local real, vel, sent, sentVel, body = pose.real, pose.vel, pose.sent, pose.sentVel, pose.body
+  pose.real, pose.vel, pose.sent, pose.sentVel, pose.body = nil, nil, nil, nil, nil
+  if not real then return end
+  local root = B.root()
+  if not (root and root == body and root.Parent) then return end
+  local now, nowVel = root.CFrame, root.AssemblyLinearVelocity
+  local moved = now.Position - sent.Position
+  if moved.Magnitude > 40 then return end                  -- it was teleported: it stays where it was put
+  local turn = real.Rotation
+  if (now.LookVector - sent.LookVector).Magnitude > 0.001 then turn = now.Rotation end
+  root.CFrame = turn + (real.Position + moved)
+  root.AssemblyLinearVelocity = (nowVel - sentVel).Magnitude > 0.01 and nowVel or vel
+end
+local function poseSend()
+  poseRestore()
+  local root, humanoid = B.root(), B.humanoid()
+  if not (root and humanoid and humanoid.Health > 0) then fake.spot, fake.fakePos = nil, nil; return end
+  if fake.sitting or fake.seated then fake.spot, fake.fakePos = nil, nil; return end
+  if fake.settling then return end                         -- letting the server see where you really are first
+  if not fake.spot then
+    fake.spot = root.CFrame
+    -- out of reach: the same place, but far up in the air, where nobody is looking and no gun reaches
+    if Config.get("dahood.fakePosWhere") == "sky" then fake.spot = fake.spot + Vector3.new(0, Config.get("dahood.fakePosHeight") or 500, 0) end
+  end
+  fake.fakePos = fake.spot.Position
+  pose.real, pose.vel, pose.body = root.CFrame, root.AssemblyLinearVelocity, root
+  root.CFrame = fake.spot
+  root.AssemblyLinearVelocity = Vector3.zero
+  pose.sent, pose.sentVel = root.CFrame, root.AssemblyLinearVelocity
+end
+
+-- ---- the loop ----
+local refresh, step, indicatorStep
+
+local dumpedSend, dumpedRecv = false, false
+local function hex(buf, n)
+  local bytes = {}
+  for i = 0, n - 1 do bytes[#bytes + 1] = string.format("%02X", buffer.readu8(buf, i)) end
+  return table.concat(bytes, " ")
+end
+
+local function makeSendHook()
+  return function(packet)
+    local id = packet.PacketId
+    fake.total += 1
+    fake.packets[id] = (fake.packets[id] or 0) + 1
+    if id == 0xC6 and not dumpedSend then
+      dumpedSend = true
+      local buf = packet.AsBuffer
+      if buf then warn("[fakepos] 0xC6 send (" .. buffer.len(buf) .. "b): " .. hex(buf, math.min(64, buffer.len(buf)))) end
+    end
+    if not fake.desyncing then return end
+    if id == 0xC6 then -- physics replication (client -> server): drop it so the server holds our spot
+      pcall(function() packet:Block() end)
+    end
+  end
+end
+
+local function makeReceiveHook()
+  return function(packet)
+    if packet.PacketId == 0xA1 and not dumpedRecv then
+      dumpedRecv = true
+      local buf = packet.AsBuffer
+      if buf then warn("[fakepos] 0xA1 recv (" .. buffer.len(buf) .. "b): " .. hex(buf, math.min(64, buffer.len(buf)))) end
+    end
+  end
+end
+
+refresh = function()
+  fake.refreshAt = os.clock()
+  if fake.notify then
+    Window.toast({ title = "Fake position", text = "Refreshing fake position", icon = "ghost", time = 2 })
+  end
+  -- let the server catch up to where we stand now, then hold it there
+  if fake.pose then
+    -- send the real spot for a moment, then hold the new one
+    fake.settling, fake.spot, fake.fakePos = true, nil, nil
+    poseRestore()
+    task.wait(Config.get("dahood.fakePosFreeze") or 0.2)
+    fake.settling = false
+    return
+  end
+  fake.desyncing = false
+  task.wait(Config.get("dahood.fakePosFreeze") or 0.2)
+  local root = B.root()
+  if root then fake.fakePos = root.Position end
+  fake.desyncing = true
+end
+
+step = function(dt, hrp)
+  if fake.sitting or fake.seated then
+    fake.fakePos = nil
+    return
+  end
+  local hidden = fake.pose and Config.get("dahood.fakePosWhere") == "sky"
+  if dt > 0.45 and not hidden then
+    fake.fakePos = nil
+    task.spawn(refresh)
+    return
+  end
+  local remainder = os.clock() - fake.refreshAt
+  if not fake.pose and Config.get("dahood.fakePosSafe") and remainder < 1.5 and hrp then
+    local old = hrp.CFrame
+    hrp.CFrame = CFrame.new(math.random(-2147483647, 2147483647), math.random(-400, 2147483647), math.random(-2147483647, 2147483647))
+      * CFrame.Angles(math.rad(math.random(1, 359)), math.rad(math.random(1, 359)), math.rad(math.random(1, 359)))
+    S.RunService.RenderStepped:Wait()
+    hrp.CFrame = old
+  end
+  if fake.cooldown and remainder > fake.cooldown and not hidden then
+    task.spawn(refresh)
+  end
+end
+
+indicatorStep = function(dt)
+  if not fake.on or not Config.get("dahood.fakePosIndicator") or not fake.fakePos then
+    if visible then showIndicator(false) end
+    return
+  end
+  buildIndicator()
+  local camera = workspace.CurrentCamera
+  local p = camera and camera:WorldToViewportPoint(fake.fakePos)
+  if not p or p.Z <= 0 then
+    if visible then showIndicator(false) end
+    return
+  end
+  local sx, sy = p.X, p.Y
+  if Config.get("dahood.fakePosSmooth") then
+    if not lastScreen then lastScreen = Vector2.new(sx, sy) end
+    local target = Vector2.new(sx, sy)
+    local f = math.min(dt * 16, 1)
+    lastScreen = lastScreen + (target - lastScreen) * f
+    sx, sy = lastScreen.X, lastScreen.Y
+  end
+  local p2 = camera:WorldToViewportPoint(fake.fakePos + Vector3.new(0, 0.5, 0))
+  local size = math.clamp((sy - p2.Y) * 10, 35, 45)
+  if glow then
+    local gs = size * 1.1
+    glow.Size = UDim2.fromOffset(gs, gs)
+    glow.Position = UDim2.fromOffset(sx, sy)
+  end
+  if circle then
+    circle.Size = UDim2.fromOffset(size, size)
+    circle.Position = UDim2.fromOffset(sx, sy)
+  end
+  if icon then
+    local is = size * 0.6
+    icon.Size = UDim2.fromOffset(is, is)
+    icon.Position = UDim2.fromOffset(sx, sy)
+    if iconStroke then iconStroke.Thickness = math.max(2, is * 0.09) end
+  end
+  if not visible then showIndicator(true) end
+end
+
+-- ---- on / off ----
+local function setOn(value)
+  value = value == true
+  if value == fake.on then return end
+  fake.on = value
+  if value then
+    fake.refreshAt = os.clock()
+    fake.pose = Config.get("dahood.fakePosMethod") ~= "raknet"
+    if fake.pose then
+      fake.spot, fake.settling, fake.fakePos = nil, false, nil      -- the spot is taken at the next send
+      -- put the body back before anything is drawn or simulated
+      pcall(function() S.RunService:BindToRenderStep("EcstasyFakePos", Enum.RenderPriority.First.Value, poseRestore) end)
+      return
+    end
+    fake.total = 0
+    fake.packets = {}
+    fake.desyncing = true
+    fake.sendHook = makeSendHook()
+    if canRun then pcall(raknet_.add_send_hook, fake.sendHook) end
+    fake.refreshAt = os.clock()
+    local root = B.root()
+    fake.fakePos = root and root.Position or nil
+    task.spawn(function()
+      task.wait(2)
+      if not fake.on then return end
+      if fake.total == 0 then
+        Window.toast({ title = "Fake position", text = "RakNet send hook is not seeing any packets. Enable the RakNet send hooks in Potassium's UI settings (not just the RakNet toggle).", icon = "triangle-alert", tone = "warn", time = 7 })
+      elseif (fake.packets[0xC6] or 0) == 0 then
+        local ids = {}
+        for id, count in pairs(fake.packets) do ids[#ids + 1] = { id, count } end
+        table.sort(ids, function(a, b) return a[2] > b[2] end)
+        local top = {}
+        for i = 1, math.min(5, #ids) do top[#top + 1] = string.format("0x%X", ids[i][1]) end
+        Window.toast({ title = "Fake position", text = "Hook is running (" .. fake.total .. " packets) but no physics packet (0xC6). Top IDs seen: " .. table.concat(top, ", "), icon = "triangle-alert", tone = "warn", time = 8 })
+      end
+    end)
+  else
+    poseRestore()
+    pcall(function() S.RunService:UnbindFromRenderStep("EcstasyFakePos") end)
+    fake.pose, fake.spot, fake.settling = false, nil, false
+    fake.desyncing = false
+    if fake.sendHook and canRun then pcall(raknet_.remove_send_hook, fake.sendHook) end
+    fake.sendHook = nil
+    fake.fakePos = nil
+    showIndicator(false)
+    lastScreen = nil
+  end
+end
+
+-- ---- start ----
+local started = false
+local function start()
+  if started then return end
+  started = true
+
+  -- debug: dump the first 0xA1 packet (server -> client) to the console
+  if canRun and type(raknet_.add_receive_hook) == "function" then
+    pcall(raknet_.add_receive_hook, makeReceiveHook())
+  end
+
+  Config.define("dahood.fakePos", false)
+  Config.define("dahood.fakePosMethod", "builtin")
+  Config.define("dahood.fakePosWhere", "stood")
+  Config.define("dahood.fakePosHeight", 500)
+  Config.define("dahood.fakePosIndicator", false)
+  Config.define("dahood.fakePosSmooth", false)
+  Config.define("dahood.fakePosIconColor", Color3.fromRGB(181, 255, 246))
+  Config.define("dahood.fakePosGlowColor", Color3.fromRGB(0, 0, 0))
+  Config.define("dahood.fakePosBackColor", Color3.fromRGB(0, 0, 0))
+  Config.define("dahood.fakePosNotify", false)
+  Config.define("dahood.fakePosSafe", false)
+  Config.define("dahood.fakePosRefresh", 240)
+  Config.define("dahood.fakePosFreeze", 0.2)
+
+  Config.on("dahood.fakePos", setOn, true)
+  Config.on("dahood.fakePosMethod", function() if fake.on then setOn(false); setOn(true) end end)
+  local function retake() poseRestore(); fake.spot, fake.fakePos = nil, nil end
+  Config.on("dahood.fakePosWhere", retake)
+  Config.on("dahood.fakePosHeight", retake)
+  Config.on("dahood.fakePosRefresh", function(v) fake.cooldown = v ~= 240 and v or nil end, true)
+  Config.on("dahood.fakePosNotify", function(v) fake.notify = v end, true)
+  Config.on("dahood.fakePosIconColor", updateColors)
+  Config.on("dahood.fakePosGlowColor", updateColors)
+  Config.on("dahood.fakePosBackColor", updateColors)
+
+  B.connect(B.LP.CharacterAdded, function()
+    if fake.on then task.spawn(refresh) end
+  end, "dahood.fakepos.respawn")
+
+  B.connect(S.RunService.Stepped, poseRestore, "dahood.fakepos.restore")
+  B.own(function() setOn(false) end)
+
+  B.connect(S.RunService.Heartbeat, function(dt)
+    if not fake.on then return end
+    poseRestore()
+    local humanoid = B.humanoid()
+    local hrp = B.root()
+    local seated = humanoid and humanoid.SeatPart ~= nil
+    local sitting = humanoid and humanoid.Sit or false
+    if sitting and not fake.sitting and fake.notify then
+      Window.toast({ title = "Fake position", text = "Fake position disabled (you are sitting)", icon = "triangle-alert", tone = "warn" })
+    end
+    fake.seated = seated
+    fake.sitting = sitting
+    step(dt, hrp)
+    if fake.pose then poseSend() end
+    indicatorStep(dt)
+  end, "dahood.fakepos.heartbeat")
+end
+
+local function ragebot(page)
+  local section = page:section({ title = "Fake position", icon = "ghost", desc = "Walk where the server does not think you are: the shots you fire leave from the spot it holds." })
+  if not canRun then
+    section:note({ icon = "info", text = "RakNet is unavailable here, so leave Method on Built-in." })
+  end
+  section:toggle({ id = "dahood.fakePos", label = "Fake position", desc = "Move freely while the server, and everyone else, holds your body somewhere else.", default = false, children = function(sub)
+    sub:segmented({ id = "dahood.fakePosMethod", label = "Method", tip = "Built-in: works without RakNet. RakNet: needs your executor's send hooks.", options = { { "builtin", "Built-in" }, { "raknet", "RakNet" } } })
+    sub:segmented({ id = "dahood.fakePosWhere", label = "Spot", tip = "Where you stood: others can see and shoot that body. Out of reach: far up in the sky. Built-in method only.", options = { { "stood", "Where you stood" }, { "sky", "Out of reach" } } })
+    sub:slider({ id = "dahood.fakePosHeight", label = "Out of reach height", desc = "How far up the server holds your body.", min = 100, max = 2000, step = 50, default = 500, suffix = " st" })
+    sub:toggle({ id = "dahood.fakePosIndicator", label = "Position indicator", desc = "A marker where other players see you.", default = false, children = function(ind)
+      ind:toggle({ id = "dahood.fakePosSmooth", label = "Smooth", desc = "Eases the marker to its new spot instead of snapping.", default = false })
+      ind:color({ id = "dahood.fakePosIconColor", label = "Icon colour", tip = "The ring in the middle.", default = Color3.fromRGB(181, 255, 246) })
+      ind:color({ id = "dahood.fakePosGlowColor", label = "Glow colour", tip = "The halo around the marker.", default = Color3.fromRGB(0, 0, 0) })
+      ind:color({ id = "dahood.fakePosBackColor", label = "Background colour", tip = "The disc behind the ring.", default = Color3.fromRGB(0, 0, 0) })
+    end })
+    sub:toggle({ id = "dahood.fakePosNotify", label = "Notifications", desc = "A toast when the spot refreshes or is paused for sitting.", default = false })
+    sub:toggle({ id = "dahood.fakePosSafe", label = "Safe mode", desc = "RakNet method only. Throws the body far away for a blink to shake off desync checks.", default = false })
+    sub:slider({ id = "dahood.fakePosRefresh", label = "Refresh every", desc = "How often it re-freezes the spot at your current position. 240: never.", min = 5, max = 240, step = 1, default = 240, suffix = " s" })
+    sub:slider({ id = "dahood.fakePosFreeze", label = "Settle time", desc = "How long to let the server catch up before re-freezing a refreshed spot.", min = 0.05, max = 0.5, step = 0.05, default = 0.2, decimals = 2, suffix = " s" })
+  end })
+end
+
+DH.parts[#DH.parts + 1] = { id = "fakepos", start = start, ragebot = ragebot }
+end
+--]]
 
 -- ============================================================================
 --  90_boot.lua   |   order of operations
