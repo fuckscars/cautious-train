@@ -28998,12 +28998,15 @@ local function start(hub)
     beam.Name = "Tracer"
     beam.Anchored, beam.CanCollide, beam.CanQuery, beam.CanTouch, beam.CastShadow = true, false, false, false, false
     beam.Material = Enum.Material.Neon
-    beam.Color = O.tracerColor
+    beam.Color = typeof(Config.get("dahood.tracerColor")) == "Color3" and Config.get("dahood.tracerColor") or O.tracerColor
     beam.Size = Vector3.new(0.09, 0.09, length)
     beam.CFrame = CFrame.lookAt((from + to) * 0.5, to)
     beam.Parent = folder
     Motion.tween(math.max(O.tracerLife, 0.05), Motion.ease.linear, function(p)
-      if beam.Parent then beam.Transparency = 0.15 + 0.85 * p end
+      if beam.Parent then
+        beam.Color = typeof(Config.get("dahood.tracerColor")) == "Color3" and Config.get("dahood.tracerColor") or O.tracerColor
+        beam.Transparency = 0.15 + 0.85 * p
+      end
     end, function() beam:Destroy() end)
   end
   local function paintTint()
@@ -34576,6 +34579,52 @@ local function start(hub)
   folder.Name = util.randomName()
   folder.Parent = workspace
   B.own(folder)
+  local function hideNativeTracer(item)
+    if not (item and item.Parent) then return end
+    if folder and item:IsDescendantOf(folder) then return end
+    local name = string.lower(item.Name)
+    local named = string.find(name, "bullet", 1, true) or string.find(name, "tracer", 1, true)
+      or string.find(name, "gunray", 1, true) or string.find(name, "laser", 1, true)
+    if item:IsA("Beam") or item:IsA("Trail") then
+      -- Native weapon trails are often unnamed Beam/Trail instances.
+      -- Hide every game-owned Beam/Trail outside our custom tracer folder.
+      pcall(function() item.Enabled = false end)
+      return
+    end
+    if not item:IsA("BasePart") then return end
+    local function inspect()
+      if not (item.Parent and not (folder and item:IsDescendantOf(folder))) then return end
+      local size = item.Size
+      local shortest = math.min(size.X, size.Y, size.Z)
+      local longest = math.max(size.X, size.Y, size.Z)
+      local thinNeon = shortest <= 0.22 and longest >= 2
+        and (item.Material == Enum.Material.Neon or item.Transparency < 0.35)
+      if named or thinNeon then
+        pcall(function()
+          item.LocalTransparencyModifier = 1
+          item.Transparency = 1
+        end)
+      end
+    end
+    inspect()
+    task.defer(inspect)
+  end
+  for _, item in ipairs(workspace:GetDescendants()) do hideNativeTracer(item) end
+  B.connect(workspace.DescendantAdded, hideNativeTracer, "dahood.hideNativeTracers")
+  B.connect(UIS.InputBegan, function(input, processed)
+    if processed or input.UserInputType ~= Enum.UserInputType.MouseButton1 or not O.tracers then return end
+    local character = B.character()
+    local tool = character and character:FindFirstChildOfClass("Tool")
+    if not (tool and GUN[tool.Name]) then return end
+    local handle = tool:FindFirstChild("Handle")
+    if not (handle and handle:IsA("BasePart")) then return end
+    task.defer(function()
+      if not (B.alive and O.tracers and handle.Parent) then return end
+      local mouse = LP:GetMouse()
+      local hit = mouse and mouse.Hit
+      if hit then tracer(handle.Position, hit.Position) end
+    end)
+  end, "dahood.manualTracers")
   focus = Instance.new("Part")
   focus.Name = "Focus"
   focus.Anchored, focus.CanCollide, focus.CanQuery, focus.CanTouch = true, false, false, false
@@ -40913,7 +40962,7 @@ local function start()
       -- The skin changer can rebuild/update the cosmetic model. Reconcile at a
       -- modest rate instead of rewriting every part on every rendered frame.
       local now = os.clock()
-      if now - lastGunLook < 0.10 then return end
+      if now - lastGunLook < (1 / 60) then return end
       lastGunLook = now
       local character = LP.Character
       local tool
@@ -40958,33 +41007,20 @@ local function start()
             end
             was.connections = {}
             worn[part] = was
-            -- Re-assert the full look immediately when another local system
-            -- changes a weapon part. In particular, the skin changer can update
-            -- the mesh texture after a skin is selected while this is enabled.
-            local applyingLook = false
-            local function holdLook()
-              if applyingLook or not O.gunLook or activeTool ~= tool or not part.Parent
-                or not part:IsDescendantOf(tool) then return end
-              applyingLook = true
-              pcall(function()
-                local wantedMaterial = LOOKS[O.gunLookMaterial] or Enum.Material.ForceField
-                if part:IsA("MeshPart") and part.TextureID ~= "" then part.TextureID = "" end
-                local currentSpecial = part:FindFirstChildOfClass("SpecialMesh")
-                if currentSpecial and currentSpecial.TextureId ~= "" then currentSpecial.TextureId = "" end
-                if part.Material ~= wantedMaterial then part.Material = wantedMaterial end
-                if part.Color ~= O.gunLookColor then part.Color = O.gunLookColor end
-              end)
-              applyingLook = false
+            -- The skin changer can update a weapon part's color after the
+            -- material override has been applied. Re-assert the chosen color
+            -- on the property change itself instead of waiting for the next
+            -- RenderStepped reconciliation (which is visibly delayed).
+            local function holdAppearance()
+              if O.gunLook and activeTool == tool and part.Parent and part:IsDescendantOf(tool) then
+                pcall(function()
+                  if part.Material ~= material then part.Material = material end
+                  if part.Color ~= O.gunLookColor then part.Color = O.gunLookColor end
+                end)
+              end
             end
-            was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("Material"):Connect(holdLook)
-            was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("Color"):Connect(holdLook)
-            if part:IsA("MeshPart") then
-              was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("TextureID"):Connect(holdLook)
-            end
-            local special = part:FindFirstChildOfClass("SpecialMesh")
-            if special then
-              was.connections[#was.connections + 1] = special:GetPropertyChangedSignal("TextureId"):Connect(holdLook)
-            end
+            was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("Color"):Connect(holdAppearance)
+            was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("Material"):Connect(holdAppearance)
           end
           pcall(function()
             if part:IsA("MeshPart") and part.TextureID ~= "" then part.TextureID = "" end
@@ -41121,8 +41157,7 @@ local function start()
       fx.shots = (fx.shots or 0) + 1
       return
     end
-    -- Shot sound is applied directly to the weapon Sound instances in tend();
-    -- do not play a second overlay here or every shot would double up.
+    if O.shotSound ~= "off" then play(O.shotSound, O.shotVolume / 100, 0.97 + math.random() * 0.06) end
     fx.shots = (fx.shots or 0) + 1
   end
   fx.shot = shot
@@ -41148,16 +41183,15 @@ local function start()
       or name:find("gunfire", 1, true) or name:find("gunshot", 1, true)
       or name:find("fire", 1, true) then return true end
     -- Da Hood weapon audio is often stored under the Tool with nonstandard names.
-    -- Also recognize sounds cloned into Workspace after the weapon fires.
     local node = sound.Parent
     while node do
-      if node:IsA("Tool") and node:FindFirstChild("Ammo", true) ~= nil then
-        return true
+      if node:IsA("Tool") then
+        -- Some skin changers briefly rebuild/remove Ammo while the weapon model updates.
+        -- A Tool with the weapon's Default part is still a local gun during that rebuild.
+        return node:FindFirstChild("Ammo", true) ~= nil or node:FindFirstChild("Default") ~= nil
       end
       node = node.Parent
     end
-    local id = tostring(sound.SoundId):lower()
-    if id ~= "" and fx.gunSoundIds and fx.gunSoundIds[id] then return true end
     return false
   end
   -- (done with SoundGroups: the game can set a Sound's Volume whenever it likes, and a copy it makes of the sound keeps the group)
@@ -41172,8 +41206,7 @@ local function start()
   local muted, level = newGroup(0), newGroup(1)
   local hushed = {}               -- sound -> the group it had before (false: none)
   local wired = {}
-  local shotReplaced = {}         -- sound -> its original SoundId
-  fx.gunSoundIds = fx.gunSoundIds or {}
+  local groupWired = {}
   local function mineOf(sound)
     local me, pack = B.character(), LP:FindFirstChildOfClass("Backpack")
     return (me ~= nil and sound:IsDescendantOf(me)) or (pack ~= nil and sound:IsDescendantOf(pack))
@@ -41197,22 +41230,12 @@ local function start()
   end
   local function tend(sound)
     if not isGunSound(sound) then return end
-    local mine = mineOf(sound)
-    local id = tostring(sound.SoundId):lower()
-    if id ~= "" and not shotReplaced[sound] then fx.gunSoundIds[id] = true end
-    -- Replace the actual weapon sound, rather than layering a second sound on top.
-    -- Keep the original ID so selecting Off restores the weapon's own audio.
-    if mine then
-      local replacement = O.shotSound ~= "off" and fx.RBX[O.shotSound] or nil
-      if replacement then
-        if shotReplaced[sound] == nil then shotReplaced[sound] = sound.SoundId end
-        if sound.SoundId ~= replacement then sound.SoundId = replacement end
-      elseif shotReplaced[sound] ~= nil then
-        local original = shotReplaced[sound]
-        shotReplaced[sound] = nil
-        if sound.Parent and sound.SoundId ~= original then sound.SoundId = original end
-      end
+    if not groupWired[sound] then
+      groupWired[sound] = sound:GetPropertyChangedSignal("SoundGroup"):Connect(function()
+        if B.alive and sound.Parent then task.defer(function() if B.alive and sound.Parent then tend(sound) end end) end
+      end)
     end
+    local mine = mineOf(sound)
     if sound.Name == "ShootSound" and mine and not wired[sound] then
       wired[sound] = sound.Played:Connect(B.safe("dahood.shot", function() if not DH.on then shot() end end))
     end
@@ -41229,6 +41252,9 @@ local function start()
     end
     for sound, link in pairs(wired) do
       if not sound.Parent then link:Disconnect(); wired[sound] = nil end
+    end
+    for sound, link in pairs(groupWired) do
+      if not sound.Parent then link:Disconnect(); groupWired[sound] = nil end
     end
     local roots = { B.character(), LP:FindFirstChildOfClass("Backpack") }
     if O.muteAll then
@@ -41257,13 +41283,14 @@ local function start()
   end
   fx.sweep = sweep
   Motion.every(sweep, 3, "dahood.hush")
-  for _, id in ipairs({ "dahood.on", "dahood.cash", "dahood.muteGuns", "dahood.muteAll", "dahood.muteHit", "dahood.hitSound", "dahood.shotSound", "dahood.shotVolume" }) do
+  for _, id in ipairs({ "dahood.on", "dahood.cash", "dahood.muteGuns", "dahood.muteAll", "dahood.muteHit", "dahood.hitSound", "dahood.shotVolume" }) do
     Config.on(id, function() task.defer(function() if B.alive then B.try("dahood.hush", sweep) end end) end)
   end
   B.connect(workspace.DescendantAdded, function(item)
     if item:IsA("Sound") then
-      -- Defer until the sound has been parented into its final weapon/effect
-      -- container; checking immediately can miss the Tool/weapon ancestry.
+      tend(item)
+      -- Some weapons finish parenting their sound/Ammo objects one scheduler step later.
+      -- Recheck after the ancestry is complete so the first shot is already muted.
       task.defer(function()
         if B.alive and item.Parent then tend(item) end
       end)
@@ -41271,11 +41298,8 @@ local function start()
   end, "dahood.hush.added")
   B.onUnload:connect(function()
     unhush()
-    for sound, original in pairs(shotReplaced) do
-      if sound.Parent then sound.SoundId = original end
-      shotReplaced[sound] = nil
-    end
     for _, link in pairs(wired) do link:Disconnect() end
+    for _, link in pairs(groupWired) do link:Disconnect() end
     local gui = LP:FindFirstChildOfClass("PlayerGui")
     local theirs = gui and gui:FindFirstChild("HitSound", true)
     if theirs and fx.theirHit ~= nil then theirs.Volume = fx.theirHit end
@@ -44357,13 +44381,7 @@ local function start()
     local function hold()
       if skins.applied[tool] ~= state or not base.Parent then return end
       local undo = state.undo
-      -- Gun material intentionally hides MeshPart textures. Do not fight that
-      -- override by restoring the skin texture until the material feature turns off.
-      local lookOptions = DH.fx and DH.fx.options
-      local gunLookOn = lookOptions and lookOptions.gunLook == true
-      if not gunLookOn and undo.want and base:IsA("MeshPart") and base.TextureID ~= undo.want then
-        base.TextureID = undo.want
-      end
+      if undo.want and base:IsA("MeshPart") and base.TextureID ~= undo.want then base.TextureID = undo.want end
       if undo.clone and base.Transparency ~= 1 then base.Transparency = 1 end
       if undo.clone and not undo.clone.Parent then
         local fresh = dress(base, entry, tool)
@@ -45401,7 +45419,7 @@ local function start()
   local UIS, RS = S.UserInputService, S.RunService
   local combat = DH.combat
   local map = {}
-  for id, default in pairs({ headTap = true, shotGuard = true, guardHint = true, rapidPace = "max", rapidReload = true, fakeSpam = false, fakeRate = 8,
+  for id, default in pairs({ headTap = true, shotGuard = true, guardHint = true, guardHintColor = Color3.fromRGB(255, 205, 120), rapidPace = "max", rapidReload = true, fakeSpam = false, fakeRate = 8,
     rapidMargin = 0.002, rapidGuard = false, rapidFakes = true, rapidFakeRate = 30, fakeReal = true,
     manip = true, manipShow = true, doubleTap = false,
     autoFire = false, autoHover = 0.05, autoDelay = 0 }) do
@@ -45908,7 +45926,7 @@ local function start()
   hint.Name, hint.BackgroundTransparency, hint.BorderSizePixel = "Guard", 1, 0
   hint.AnchorPoint, hint.Size = Vector2.new(0, 0.5), UDim2.fromOffset(260, 18)
   hint.FontFace, hint.TextSize, hint.TextXAlignment = B.F.text500, 13, Enum.TextXAlignment.Left
-  hint.TextColor3, hint.TextStrokeTransparency, hint.Visible, hint.Text = Color3.fromRGB(255, 205, 120), 0.4, false, ""
+  hint.TextColor3, hint.TextStrokeTransparency, hint.Visible, hint.Text = O.guardHintColor, 0.4, false, ""
   hint.Parent = gui
   trigger.hint = hint
   local mark = Instance.new("TextLabel")
@@ -45920,6 +45938,7 @@ local function start()
   trigger.mark = mark
   Motion.every(function()
     local fresh = O.guardHint and trigger.why ~= nil and os.clock() - trigger.whyAt < 1.4
+    hint.TextColor3 = O.guardHintColor
     hint.Visible = fresh
     if fresh then
       local mouse = UIS:GetMouseLocation() - S.GuiService:GetGuiInset()
@@ -45947,7 +45966,9 @@ function trigger.controls(guns)
     sub:slider({ id = "dahood.autoDelay", label = "Delay", desc = "Extra wait between its shots.", min = 0, max = 1, step = 0.01, default = 0, suffix = " s" })
   end })
   guns:toggle({ id = "dahood.shotGuard", label = "Shot guard", desc = "Only fires when it will hit. No wasted bullets.", default = true, children = function(sub)
-    sub:toggle({ id = "dahood.guardHint", label = "Say why", desc = "A word by the cursor when a shot is held.", default = true })
+    sub:toggle({ id = "dahood.guardHint", label = "Say why", desc = "A word by the cursor when a shot is held.", default = true, children = function(color)
+      color:color({ id = "dahood.guardHintColor", label = "Status colour", tip = "The colour of the held status text.", default = Color3.fromRGB(255, 205, 120) })
+    end })
   end })
   guns:toggle({ id = "dahood.rapid", label = "Rapid fire", desc = "Hold to fire as fast as the server takes it.", default = false, children = function(sub)
     sub:segmented({ id = "dahood.rapidPace", label = "Pace", tip = "Max: as fast as the server takes. Gun's own: the gun's pace.", options = { { "max", "Max rate" }, { "own", "Gun's own" } }, default = "max", width = 200 })
