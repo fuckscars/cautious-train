@@ -34582,32 +34582,21 @@ local function start(hub)
   local function hideNativeTracer(item)
     if not (item and item.Parent) then return end
     if folder and item:IsDescendantOf(folder) then return end
+    -- Only hide explicitly named bullet/tracer effects. Do not infer from
+    -- shape or material: shop pads and other map props can be thin Neon parts.
     local name = string.lower(item.Name)
     local named = string.find(name, "bullet", 1, true) or string.find(name, "tracer", 1, true)
-      or string.find(name, "gunray", 1, true) or string.find(name, "laser", 1, true)
+      or string.find(name, "gunray", 1, true)
+    if not named then return end
     if item:IsA("Beam") or item:IsA("Trail") then
-      -- Native weapon trails are often unnamed Beam/Trail instances.
-      -- Hide every game-owned Beam/Trail outside our custom tracer folder.
       pcall(function() item.Enabled = false end)
       return
     end
     if not item:IsA("BasePart") then return end
-    local function inspect()
-      if not (item.Parent and not (folder and item:IsDescendantOf(folder))) then return end
-      local size = item.Size
-      local shortest = math.min(size.X, size.Y, size.Z)
-      local longest = math.max(size.X, size.Y, size.Z)
-      local thinNeon = shortest <= 0.22 and longest >= 2
-        and (item.Material == Enum.Material.Neon or item.Transparency < 0.35)
-      if named or thinNeon then
-        pcall(function()
-          item.LocalTransparencyModifier = 1
-          item.Transparency = 1
-        end)
-      end
-    end
-    inspect()
-    task.defer(inspect)
+    pcall(function()
+      item.LocalTransparencyModifier = 1
+      item.Transparency = 1
+    end)
   end
   for _, item in ipairs(workspace:GetDescendants()) do hideNativeTracer(item) end
   B.connect(workspace.DescendantAdded, hideNativeTracer, "dahood.hideNativeTracers")
@@ -41207,6 +41196,7 @@ local function start()
   local hushed = {}               -- sound -> the group it had before (false: none)
   local wired = {}
   local groupWired = {}
+  local playedWired = {}
   local function mineOf(sound)
     local me, pack = B.character(), LP:FindFirstChildOfClass("Backpack")
     return (me ~= nil and sound:IsDescendantOf(me)) or (pack ~= nil and sound:IsDescendantOf(pack))
@@ -41231,8 +41221,15 @@ local function start()
   local function tend(sound)
     if not isGunSound(sound) then return end
     if not groupWired[sound] then
+      -- Reapply synchronously so a game-side group change cannot leak the start of a spray.
       groupWired[sound] = sound:GetPropertyChangedSignal("SoundGroup"):Connect(function()
-        if B.alive and sound.Parent then task.defer(function() if B.alive and sound.Parent then tend(sound) end end) end
+        if B.alive and sound.Parent then pcall(tend, sound) end
+      end)
+    end
+    if not playedWired[sound] then
+      -- Automatic weapons may replay one Sound instance many times per second.
+      playedWired[sound] = sound.Played:Connect(function()
+        if B.alive and sound.Parent then pcall(tend, sound) end
       end)
     end
     local mine = mineOf(sound)
@@ -41255,6 +41252,9 @@ local function start()
     end
     for sound, link in pairs(groupWired) do
       if not sound.Parent then link:Disconnect(); groupWired[sound] = nil end
+    end
+    for sound, link in pairs(playedWired) do
+      if not sound.Parent then link:Disconnect(); playedWired[sound] = nil end
     end
     local roots = { B.character(), LP:FindFirstChildOfClass("Backpack") }
     if O.muteAll then
@@ -41282,15 +41282,16 @@ local function start()
     end
   end
   fx.sweep = sweep
+  B.try("dahood.hush.initial", sweep)
   Motion.every(sweep, 3, "dahood.hush")
   for _, id in ipairs({ "dahood.on", "dahood.cash", "dahood.muteGuns", "dahood.muteAll", "dahood.muteHit", "dahood.hitSound", "dahood.shotVolume" }) do
     Config.on(id, function() task.defer(function() if B.alive then B.try("dahood.hush", sweep) end end) end)
   end
-  B.connect(workspace.DescendantAdded, function(item)
+  -- Listen across the DataModel, not just Workspace: sounds can be created under a
+  -- Backpack, PlayerGui, or SoundService before a Tool is equipped.
+  B.connect(game.DescendantAdded, function(item)
     if item:IsA("Sound") then
       tend(item)
-      -- Some weapons finish parenting their sound/Ammo objects one scheduler step later.
-      -- Recheck after the ancestry is complete so the first shot is already muted.
       task.defer(function()
         if B.alive and item.Parent then tend(item) end
       end)
@@ -41300,6 +41301,7 @@ local function start()
     unhush()
     for _, link in pairs(wired) do link:Disconnect() end
     for _, link in pairs(groupWired) do link:Disconnect() end
+    for _, link in pairs(playedWired) do link:Disconnect() end
     local gui = LP:FindFirstChildOfClass("PlayerGui")
     local theirs = gui and gui:FindFirstChild("HitSound", true)
     if theirs and fx.theirHit ~= nil then theirs.Volume = fx.theirHit end
