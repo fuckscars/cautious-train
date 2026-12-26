@@ -1113,6 +1113,43 @@ local function loadFonts()
   return missing
 end
 
+-- ---- fonts fetched when first picked ----
+do
+  local WEB = {
+    minecraft = "https://github.com/IdreesInc/Monocraft/releases/download/v3.0/Monocraft.ttf",
+    silkscreen = "https://raw.githubusercontent.com/google/fonts/main/ofl/silkscreen/Silkscreen-Regular.ttf",
+    pixelify = "https://raw.githubusercontent.com/google/fonts/main/ofl/pixelifysans/PixelifySans%5Bwght%5D.ttf",
+    vt323 = "https://raw.githubusercontent.com/google/fonts/main/ofl/vt323/VT323-Regular.ttf",
+    poppins = "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Medium.ttf",
+    grotesk = "https://raw.githubusercontent.com/google/fonts/main/ofl/spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf",
+  }
+  local made, asked = {}, {}
+  Assets.webFontReady = B.Signal.new()
+  -- returns the face once it is here; nil while it downloads or if this executor cannot
+  function Assets.webFont(id)
+    if made[id] then return made[id] end
+    if asked[id] or not WEB[id] or type(getcustomasset) ~= "function" or not fs.ok then return nil end
+    asked[id] = true
+    task.spawn(function()
+      pcall(function()
+        local file = fs.path("fonts/web-" .. id .. ".ttf")
+        local data = fs.exists(file) and fs.read(file) or nil
+        if not data or #data < 1000 then
+          data = game:HttpGet(WEB[id])
+          if type(data) ~= "string" or #data < 1000 or string.sub(data, 1, 4) ~= "\0\1\0\0" then return end
+          fs.write(file, data)
+        end
+        local json = S.HttpService:JSONEncode({ name = "Web" .. id, faces = { { name = "Regular", weight = 400, style = "normal", assetId = getcustomasset(file) } } })
+        local family = fs.path("fonts/web-" .. id .. ".json")
+        fs.write(family, json)
+        made[id] = Font.new(getcustomasset(family), Enum.FontWeight.Regular)
+        Assets.webFontReady:fire(id)
+      end)
+    end)
+    return made[id]
+  end
+end
+
 -- ---- icons, images, sounds ----
 function Assets.icon(name)
   local atlas = manifest.icons
@@ -1593,6 +1630,49 @@ function UI.drag(handle, onStart, onMove, onEnd)
       if finished == input or (not touch and finished.UserInputType == Enum.UserInputType.MouseButton1) then finish() end
     end)
   end))
+end
+
+-- A HUD piece the player can drag while "Lock where it sits" (Keys) is off; right click then puts it back.
+function UI.movable(frame, handle, run)
+  local Config = B.Config
+  Config.define("app.watermark.x", -1)
+  Config.define("app.watermark.y", -1)
+  local dragged, from = false, Vector2.new(0, 0)
+  local function put(x, y)
+    local screen, size = frame.Parent.AbsoluteSize, frame.AbsoluteSize
+    if screen.X > 0 and screen.Y > 0 then
+      x = math.clamp(x, 0, math.max(screen.X - size.X, 0))
+      y = math.clamp(y, 0, math.max(screen.Y - size.Y, 0))
+    end
+    frame.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
+  end
+  local function seat()
+    local x, y = Config.get("app.watermark.x"), Config.get("app.watermark.y")
+    if x < 0 or y < 0 then x, y = 12, math.max(UI.inset().Y, 0) + 10 end
+    put(x, y)
+  end
+  local function unlocked() return Config.get("app.keyHudLock") == false end
+  UI.drag(handle, function()
+    dragged, from = false, Vector2.new(frame.Position.X.Offset, frame.Position.Y.Offset)
+    return unlocked()
+  end, function(_, delta)
+    if delta.Magnitude > 4 then dragged = true end
+    if dragged then put(from.X + delta.X, from.Y + delta.Y) end
+  end, function()
+    if not dragged then return end
+    Config.set("app.watermark.x", frame.Position.X.Offset)
+    Config.set("app.watermark.y", frame.Position.Y.Offset)
+  end)
+  handle.Activated:Connect(B.safe("ui.movable", function()
+    if not dragged then run() end
+  end))
+  handle.MouseButton2Click:Connect(B.safe("ui.movable.reset", function()
+    if not unlocked() then return end
+    Config.set("app.watermark.x", -1)
+    Config.set("app.watermark.y", -1)
+    seat()
+  end))
+  return seat
 end
 
 -- ---- overlay layer ----
@@ -2189,7 +2269,10 @@ function Config.define(id, default)
   local moved = false
   if saved == nil and key ~= id then saved = decode(bucket[id]); moved = saved ~= nil end
   if isolatedId(id) then saved, moved = nil, false end
-  if id == "app.gui" and saved == "based" then saved, moved = "ecstasy", true end
+  if id == "app.gui" then
+    if default ~= "atlanta" then default = "vaderpaste"; defaults[id] = default end
+    if saved ~= nil and saved ~= "vaderpaste" and saved ~= "atlanta" then saved, moved = "vaderpaste", true end
+  end
   if saved ~= nil and sameType(saved, default) then
     values[id] = saved
   else
@@ -2273,13 +2356,64 @@ function Config.init()
     storedBinds = shippedBinds
     Config.firstRun = true
   end
-  Config.profile = Config.profileMode == "game" and ("game_" .. tostring(game.GameId)) or "default"
-  stored.profile = readProfile(Config.profile)
+  -- settings start fresh every run unless a config is set to autoload. The session file holds this run's changes.
+  local per = Config.profileMode == "game" and ("_" .. tostring(game.GameId)) or ""
+  Config.profile = "session" .. per
+  local resume = B.genv.ECSTASY_RESUME == true
+  B.genv.ECSTASY_RESUME = nil
+  if resume then
+    stored.profile = readProfile(Config.profile)
+  else
+    -- keep what the last run had, for "Load last session"
+    local last = readProfile(Config.profile)
+    if not fs.exists(profilePath(Config.profile)) then last = readProfile(per == "" and "default" or ("game" .. per)) end
+    if next(last) then fs.writeJson(profilePath("previous" .. per), { values = last }) end
+    local start = {}
+    local name = Config.autoload()
+    if name then
+      local data = fs.readJson(fs.path("saved/" .. name .. ".json"))
+      local code = type(data) == "table" and type(data.code) == "string" and string.match(data.code, "ECSTASY2:(%S+)")
+      local ok, read = false, nil
+      if code then ok, read = pcall(function() return S.HttpService:JSONDecode(Config.fromBase64(code)) end) end
+      if ok and type(read) == "table" and type(read.values) == "table" then
+        for id, value in pairs(read.values) do
+          if isApp(id) then stored.app[id] = value else start[id] = value end
+        end
+        if type(read.binds) == "table" then storedBinds = read.binds end
+      end
+    end
+    stored.profile = start
+    fs.writeJson(profilePath(Config.profile), { values = start, game = game.GameId, saved = os.time() })
+  end
   pcall(function()
     B.connect(B.LP.OnTeleport, function(state)
       if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then Config.flush() end
     end, "config.teleport")
   end)
+end
+local AUTOLOAD = fs.path("autoload.json")
+function Config.autoload()
+  local data = fs.readJson(AUTOLOAD)
+  local name = type(data) == "table" and data.name
+  if type(name) == "string" and name ~= "" and fs.exists(fs.path("saved/" .. name .. ".json")) then return name end
+  return nil
+end
+function Config.setAutoload(name)
+  fs.writeJson(AUTOLOAD, { name = name or "" })
+  return Config.autoload() == name
+end
+function Config.loadLast()
+  local last = readProfile("previous" .. (Config.profileMode == "game" and ("_" .. tostring(game.GameId)) or ""))
+  if not next(last) then return false end
+  for id, default in pairs(defaults) do
+    if not isApp(id) and not isolatedId(id) then
+      local saved = decode(last[slotOf(id)])
+      if saved == nil then saved = decode(last[id]) end
+      if saved == nil or not sameType(saved, default) then saved = util.copy(default) end
+      Config.set(id, saved)
+    end
+  end
+  return true
 end
 function Config.load(name)
   Config.flush()
@@ -2317,7 +2451,7 @@ function Config.delete(name)
 end
 function Config.setMode(mode)
   Config.profileMode = mode
-  Config.load(mode == "game" and ("game_" .. tostring(game.GameId)) or "default")
+  Config.load(mode == "game" and ("session_" .. tostring(game.GameId)) or "session")
 end
 function Config.resetAll(includeApp)
   for id, default in pairs(defaults) do
@@ -4098,10 +4232,8 @@ function Window.showing(id)
 end
 function Window.look()
   local look = Config.get("app.gui")
-  if look == "unnamed" and B.Unnamed then return "unnamed" end
-  if look == "novoline" and B.Novoline then return "novoline" end
-  if look == "vaderpaste" and B.Vaderpaste then return "vaderpaste" end
   if look == "atlanta" and B.Atlanta then return "atlanta" end
+  if B.Vaderpaste then return "vaderpaste" end
   return "ecstasy"
 end
 function Window.showActive(on)
@@ -5988,7 +6120,7 @@ function Hud.start()
   end
   UI.wire(body, {
     hover = function(on) Motion.to(sizer, "Scale", Window.scale * (on and 1.05 or 1), "snappy") end,
-    click = function() Window.show(true) end,
+    click = function() Window.showActive(true) end,
   })
   Window.onShow:connect(function(open) show(not open) end)
   Config.on("app.island", function() show(not Window.open) end)
@@ -6358,7 +6490,6 @@ B.Picker = Picker
 local rgb = Color3.fromRGB
 local INK, SOFT, FAINT = rgb(245, 244, 239), rgb(170, 170, 180), rgb(110, 110, 120)
 local LOOKS = {
-  { id = "ecstasy", name = "Ecstasy", line = "Glass, a sidebar, and motion everywhere.", accent = rgb(159, 140, 255) },
   { id = "vaderpaste", name = "Vaderpaste", line = "Grey frames, a glowing line, tabs across the top.", accent = rgb(100, 100, 255) },
   { id = "atlanta", name = "Atlanta", line = "Black frames, blue-grey gradient boxes, tabs across the top.", accent = rgb(96, 120, 190) },
 }
@@ -7391,8 +7522,17 @@ end
 local function setSlice(image, cache, scale)
   if cache.slice ~= scale then image.SliceScale = scale; cache.slice = scale end
 end
+local builtins = {}
+local WEB_NAMES = { minecraft = true, silkscreen = true, pixelify = true, vt323 = true, poppins = true, grotesk = true }
+local BUILTIN_NAMES = { builder = "BuilderSans", gotham = "GothamSSm", montserrat = "Montserrat", nunito = "Nunito" }
 local function fontFor(o, figures)
   local name = o.font
+  if name == "craft" then name = "minecraft" end
+  if WEB_NAMES[name] then return B.Assets.webFont(name) or B.F.craft end
+  if BUILTIN_NAMES[name] then
+    if not builtins[name] then builtins[name] = Font.fromName(BUILTIN_NAMES[name], Enum.FontWeight.SemiBold) end
+    return builtins[name]
+  end
   if not name or name == "text600" then return figures and B.F.mono500 or B.F.text600 end
   return B.F[name] or B.F.text600
 end
@@ -7709,37 +7849,66 @@ function Object:draw(info, o, on)
         frame.ZIndex = 4
         frame.Visible = false
         frame.Parent = p
-        corner(frame, 4)
+        corner(frame, 20)
+        local shade = Instance.new("UIGradient")
+        shade.Rotation, shade.Color = 90, ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(120, 120, 135))
+        shade.Parent = frame
+        frame.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
+        local rim = Instance.new("UIStroke")
+        rim.Name, rim.Thickness = "Rim", 1
+        rim.Parent = frame
         local pad = Instance.new("UIPadding")
-        pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 6), UDim.new(0, 6)
+        pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 3), UDim.new(0, 10)
         pad.Parent = frame
+        local row = Instance.new("UIListLayout")
+        row.FillDirection, row.VerticalAlignment = Enum.FillDirection.Horizontal, Enum.VerticalAlignment.Center
+        row.SortOrder, row.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 6)
+        row.Parent = frame
+        local mark = Instance.new("Frame")
+        mark.Name, mark.BorderSizePixel, mark.LayoutOrder, mark.ZIndex = "Mark", 0, 1, 5
+        mark.Size = UDim2.fromOffset(10, 6)
+        mark.BackgroundTransparency = 1
+        mark.Parent = frame
+        local dot = Instance.new("Frame")
+        dot.Name, dot.BorderSizePixel, dot.ZIndex = "Dot", 0, 5
+        dot.AnchorPoint, dot.Position, dot.Size = Vector2.new(1, 0.5), UDim2.fromScale(1, 0.5), UDim2.fromOffset(6, 6)
+        dot.Parent = mark
+        corner(dot, 6)
+        local face = Instance.new("ImageLabel")
+        face.Name, face.BorderSizePixel, face.LayoutOrder, face.ZIndex = "Face", 0, 2, 5
+        face.BackgroundColor3 = Color3.fromRGB(12, 12, 18)
+        face.Visible = false
+        face.Parent = frame
+        corner(face, 40)
         local label = text(frame, o.textSize)
         label.Name = "Label"
+        label.LayoutOrder = 3
         label.Visible = true
         label.AutomaticSize = Enum.AutomaticSize.X
-        label.Size = UDim2.new(0, 0, 1, -2)
+        label.Size = UDim2.new(0, 0, 1, 0)
         label.TextColor3 = Color3.new(1, 1, 1)
         label.TextStrokeTransparency = 1
         label.ZIndex = 5
-        local under = Instance.new("Frame")
-        under.Name = "Under"
-        under.BorderSizePixel = 0
-        under.AnchorPoint = Vector2.new(0.5, 1)
-        under.Position = UDim2.new(0.5, 0, 1, 0)
-        under.Size = UDim2.new(1, 8, 0, 2)
-        under.ZIndex = 5
-        under.Parent = frame
-        corner(under, 1)
         return frame
       end)
       local label = plate.Label
       setFont(label, cache.plate, fontFor(o, false))
       if cache.plate.text ~= info.name then label.Text = info.name; cache.plate.text = info.name end
       if cache.plate.size ~= o.textSize then label.TextSize = o.textSize; cache.plate.size = o.textSize end
-      plate.BackgroundTransparency = 0.32 + fade * 0.68
+      plate.BackgroundTransparency = 0.15 + fade * 0.85
       label.TextTransparency = fade
-      plate.Under.BackgroundColor3, plate.Under.BackgroundTransparency = color, fade
-      local tall = o.textSize + 6
+      plate.Rim.Color, plate.Rim.Transparency = color, 0.35 + fade * 0.65
+      local tall = o.textSize + 10
+      local shown = o.avatar and info.userId or nil
+      if cache.plate.face ~= (shown or 0) or cache.plate.faceTall ~= tall then
+        cache.plate.face, cache.plate.faceTall = shown or 0, tall
+        plate.Face.Visible = shown ~= nil
+        plate.Mark.Visible = shown == nil
+        plate.Face.Size = UDim2.fromOffset(tall - 4, tall - 4)
+        if shown then plate.Face.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(shown) .. "&w=60&h=60" end
+      end
+      plate.Face.ImageTransparency, plate.Face.BackgroundTransparency = fade, fade
+      plate.Mark.Dot.BackgroundColor3, plate.Mark.Dot.BackgroundTransparency = color, fade
       local px, py = math.floor(cx + 0.5), math.floor(y - 5 + 0.5)
       if cache.plate[1] ~= px or cache.plate[2] ~= py then plate.Position = UDim2.fromOffset(px, py); cache.plate[1], cache.plate[2] = px, py end
       if cache.plate[4] ~= tall then plate.Size = UDim2.fromOffset(0, tall); cache.plate[4] = tall end
@@ -7759,7 +7928,28 @@ function Object:draw(info, o, on)
       rect(label, cache.name, cx, y - 4, 220, o.textSize + 4)
       show(label, true)
     end
+    local beside = o.avatar and not o.plates and info.userId or nil
+    if beside then
+      local face = self:get("face", function(p)
+        local item = Instance.new("ImageLabel")
+        item.BorderSizePixel, item.ZIndex, item.Visible = 0, 4, false
+        item.BackgroundColor3 = Color3.fromRGB(12, 12, 18)
+        item.AnchorPoint = Vector2.new(1, 0.5)
+        item.Parent = p
+        corner(item, 40)
+        return item
+      end)
+      local side = o.textSize + 6
+      if cache.face.id ~= beside then face.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(beside) .. "&w=60&h=60"; cache.face.id = beside end
+      face.Size = UDim2.fromOffset(side, side)
+      face.Position = UDim2.fromOffset(math.floor(cx - self.name.TextBounds.X * 0.5 - 4), math.floor(y - 4 - (o.textSize + 4) * 0.5))
+      face.ImageTransparency, face.BackgroundTransparency = fade, 0.25 + fade * 0.75
+      show(face, true)
+    elseif self.face then
+      show(self.face, false)
+    end
   else
+    if self.face then show(self.face, false) end
     if self.name then show(self.name, false) end
     if self.plate then show(self.plate, false) end
   end
@@ -8005,7 +8195,7 @@ local function steadyStep(held, pos)
 end
 Esp.steadyStep = steadyStep
 local KEEP = { "x", "y", "w", "h", "color", "alpha", "target", "name", "distance", "health", "hp", "tool", "team", "armor", "armorValue", "flags",
-  "ammo", "money", "originX", "originY" }
+  "ammo", "money", "originX", "originY", "userId" }
 local function remember(object)
   local last = object.last
   if not last then last = {}; object.last = last end
@@ -8179,6 +8369,7 @@ drawEntry = function(entry, index)
           info.target = (B.Aim ~= nil and B.Aim.target == entry) or (B.Silent ~= nil and B.Silent.target == entry)
             or (combat and entry.player ~= nil and (combat.target == entry.player or combat.sticky == entry.player)) or false
           info.name = named and (o.displayNames and entry.display or entry.name) or nil
+          info.userId = entry.player and entry.player.UserId or nil
           info.distance = distance
           info.health = entry.health and (entry.health / (entry.maxHealth or 100)) or nil
           info.hp = entry.health
@@ -8362,6 +8553,7 @@ function Esp.define()
   Config.define("esp.glow", true)
   Config.define("esp.glowAmount", 45)
   Config.define("esp.plates", true)
+  Config.define("esp.avatar", false)
   Config.define("esp.healthText", true)
   Config.define("esp.smooth", true)
   Config.define("esp.chamsPulse", false)
@@ -8411,7 +8603,7 @@ function Esp.start()
     teamCheck = "esp.teamCheck", displayNames = "esp.displayNames", textSize = "esp.textSize", thickness = "esp.thickness", tracerFrom = "esp.tracerFrom",
     arrowSize = "esp.arrowSize", arrowRadius = "esp.arrowRadius", arrowDistance = "esp.arrowDistance", fade = "esp.fade", fadeFrom = "esp.fadeFrom",
     dimHidden = "esp.dimHidden", hideHidden = "esp.hideHidden", chamsFill = "esp.chamsFill", chamsOutline = "esp.chamsOutline",
-    glow = "esp.glow", glowAmount = "esp.glowAmount", plates = "esp.plates", healthText = "esp.healthText", smooth = "esp.smooth", chamsPulse = "esp.chamsPulse",
+    glow = "esp.glow", glowAmount = "esp.glowAmount", plates = "esp.plates", avatar = "esp.avatar", healthText = "esp.healthText", smooth = "esp.smooth", chamsPulse = "esp.chamsPulse",
     font = "esp.font", barSide = "esp.barSide", fadeOut = "esp.fadeOut" })
   Esp.options = O
   local function elements(list)
@@ -9987,7 +10179,7 @@ function World.start()
   local function queue()
     if World.queued or not Config.get("world.autoExec") or type(queue_on_teleport) ~= "function" then return end
     World.queued = true
-    pcall(queue_on_teleport, 'pcall(function() loadstring(readfile("Ecstasy.lua"))() end)')
+    pcall(queue_on_teleport, 'getgenv().ECSTASY_RESUME = true; pcall(function() loadstring(readfile("Ecstasy.lua"))() end)')
   end
   Config.on("world.autoExec", queue)
   queue()
@@ -12665,6 +12857,7 @@ local function preview(frame)
     info.color = o.colorMode == "health" and Color3.fromHSV(0.33 * (0.55 + 0.45 * math.sin(clock * 0.9)), 0.75, 1) or o.color
     info.alpha = 1
     info.name = o.displayNames and B.LP.DisplayName or B.LP.Name
+    info.userId = B.LP.UserId
     info.distance = 128
     info.health = 0.55 + 0.45 * math.sin(clock * 0.9)
     info.hp = info.health * 100
@@ -12738,7 +12931,8 @@ B.pages[#B.pages + 1] = function()
     what:toggle({ id = "esp.glow", label = "Glow", desc = "Soft light round boxes, bones, tracers and arrows.", bindable = false, children = function(sub)
       sub:slider({ id = "esp.glowAmount", label = "How bright", tip = "How strong the glow is.", min = 10, max = 100, step = 5, suffix = "%" })
     end })
-    what:toggle({ id = "esp.plates", label = "Name plates", desc = "Names on a dark plate, underlined in their colour.", bindable = false })
+    what:toggle({ id = "esp.plates", label = "Name plates", desc = "Names on a rounded tag, outlined in their colour.", bindable = false })
+    what:toggle({ id = "esp.avatar", label = "Avatar", desc = "A small picture of their avatar next to their name.", bindable = false })
     what:toggle({ id = "esp.healthText", label = "Health on the bar", desc = "The figure at the top of the bar while it is not full.", bindable = false })
     what:toggle({ id = "esp.smooth", label = "Steady boxes", desc = "Boxes ride the body: never shiver, never trail.", bindable = false })
     what:toggle({ id = "esp.fadeOut", label = "Fade out", desc = "Someone dies or leaves: their box fades away.", bindable = false })
@@ -12765,7 +12959,9 @@ B.pages[#B.pages + 1] = function()
     style:slider({ id = "esp.thickness", label = "Line weight", tip = "How thick the lines are.", min = 0.5, max = 6, step = 0.5, suffix = " px" })
     style:slider({ id = "esp.textSize", label = "Text size", tip = "How big the text is.", min = 8, max = 32, step = 1, suffix = " px" })
     style:dropdown({ id = "esp.font", label = "Font", tip = "The letters the ESP writes in.", options = { { "text600", "Inter" }, { "text700", "Inter Bold" },
-      { "mono500", "Mono" }, { "wideBold", "Wide" }, { "craft", "Pixel" }, { "proggy", "Proggy" }, { "serifItalic", "Serif" } } })
+      { "builder", "Builder Sans" }, { "gotham", "Gotham" }, { "montserrat", "Montserrat" }, { "nunito", "Nunito" }, { "poppins", "Poppins" }, { "grotesk", "Space Grotesk" },
+      { "craft", "Minecraft" }, { "silkscreen", "Silkscreen" }, { "pixelify", "Pixelify" }, { "vt323", "VT323" },
+      { "mono500", "Mono" }, { "wideBold", "Wide" }, { "proggy", "Proggy" }, { "serifItalic", "Serif" } } })
     style:slider({ id = "esp.chamsFill", label = "Chams fill", desc = "0 is solid, 100 is outline only.", min = 0, max = 100, step = 5, suffix = "%" })
     style:toggle({ id = "esp.chamsOutline", label = "Chams outline", tip = "Adds an outline to the chams.", bindable = false })
     style:toggle({ id = "esp.chamsPulse", label = "Chams breathe", desc = "The fill swells and fades, slowly.", bindable = false })
@@ -13227,7 +13423,7 @@ B.pages[#B.pages + 1] = function()
         sub:keybind({ id = "silent.stickyKey", label = "Sticky key", desc = "Hold (or toggle) to stay locked on one player." })
         sub:color({ id = "silent.stickyColor", label = "Colour", tip = "The ESP colour of the player you are locked on." })
       end })
-      silent:dropdown({ id = "silent.part", label = "Aim at", desc = "Which part the shots go to.", options = { { "head", "Head" }, { "torso", "Torso" }, { "root", "Centre" }, { "random", "Random" } } })
+      silent:dropdown({ id = "silent.part", label = "Aim at", desc = "Which part the shots go to.", options = { { "head", "Head" }, { "torso", "Torso" }, { "root", "Centre" }, { "closest", "Closest part" }, { "random", "Random" } } })
       silent:slider({ id = "silent.fov", label = "Field of view", desc = "Only players inside this circle. All the way right is the whole screen.", min = 10, max = Aim.WHOLE, step = 5, curve = 2, valueWidth = 96,
         format = function(v) return v >= Aim.WHOLE and "Whole screen" or (util.comma(v) .. " px") end })
       silent:slider({ id = "silent.range", label = "Range", desc = "All the way right is no limit.", min = 25, max = Aim.FAR, step = 25, curve = 3.2, valueWidth = 84, format = reach(Aim.FAR) })
@@ -14272,6 +14468,7 @@ Silent.supported = true
 local O
 local cam, mouseObj
 local aimPos, aimPart
+local crosshair = Vector2.new()
 local cursorDir = Vector3.new(0, 0, -1)
 local camPos = Vector3.zero
 local rayParams
@@ -14527,10 +14724,28 @@ local function visible(entry, point)
   return util.ray(camPos, point, rayParams) == nil
 end
 
+local BODY_PARTS = { "Head", "UpperTorso", "LowerTorso", "Torso", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm",
+  "RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot",
+  "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
+-- the body part nearest the crosshair on screen
+local function closestPart(character)
+  local best, bestD
+  for _, name in ipairs(BODY_PARTS) do
+    local part = character:FindFirstChild(name)
+    if part and part:IsA("BasePart") then
+      local p = cam:WorldToViewportPoint(part.Position)
+      local d = p.Z > 0 and (Vector2.new(p.X, p.Y) - crosshair).Magnitude
+      if d and (not bestD or d < bestD) then best, bestD = part, d end
+    end
+  end
+  return best
+end
+
 local function partOf(entry)
   local choice = O.part
   if choice == "random" then choice = partPick end
   local joints = entry.joints or {}
+  if choice == "closest" then return (entry.character and closestPart(entry.character)) or entry.head or entry.root end
   if choice == "torso" then return joints.UpperTorso or joints.Torso or entry.root end
   if choice == "root" then return entry.root end
   return entry.head or entry.root
@@ -14551,6 +14766,7 @@ local function step()
   camPos = cam.CFrame.Position
   local locked = UIS.MouseBehavior == Enum.MouseBehavior.LockCenter
   local origin = locked and cam.ViewportSize * 0.5 or UIS:GetMouseLocation()
+  crosshair = origin
   local ray = cam:ViewportPointToRay(origin.X, origin.Y)
   cursorDir = ray.Direction.Unit
   local radius = O.fov >= B.Aim.WHOLE and math.huge or O.fov
@@ -19989,8 +20205,8 @@ end
 B.pages[#B.pages + 1] = function()
   Window.page({ id = "settings", title = "Settings", icon = "settings", group = "Hub", order = 900, eyebrow = "Make it yours", build = function(page)
     local look = page:section({ title = "Appearance", icon = "palette", desc = "Changes apply live." })
-    look:dropdown({ id = "app.gui", label = "Menu style", desc = "Ecstasy, Vaderpaste or Atlanta. Below, only the settings of the one in use.",
-      options = { { "ecstasy", "Ecstasy" }, { "vaderpaste", "Vaderpaste" }, { "atlanta", "Atlanta" } } })
+    look:dropdown({ id = "app.gui", label = "Menu style", desc = "Vaderpaste or Atlanta. Below, only the settings of the one in use.",
+      options = { { "vaderpaste", "Vaderpaste" }, { "atlanta", "Atlanta" } } })
     local scoped = {}
     local function only(menu)
       return setmetatable({}, { __index = function(_, method)
@@ -20004,11 +20220,6 @@ B.pages[#B.pages + 1] = function()
     local onlyEcstasy, onlyUnnamed, onlyNovoline, onlyVader, onlyAtlanta = only("ecstasy"), only("unnamed"), only("novoline"), only("vaderpaste"), only("atlanta")
     look:toggle({ id = "app.gameVisuals", label = "Own visuals per game", desc = "A game with its own tabs (Da Hood) keeps its ESP and Visuals settings apart from Universal's. Takes effect the next time the hub starts.", bindable = false })
     look:toggle({ id = "app.askLook", label = "Ask which menu at launch", desc = "Every time the hub runs, pick the menu first. Off: opens the last one used.", bindable = false })
-    do
-      local families = {}
-      for _, spec in ipairs(UI.FAMILIES) do families[#families + 1] = { spec[1], spec[2] } end
-      onlyEcstasy:dropdown({ id = "app.font", label = "Font", desc = "Every word in the Ecstasy look.", options = families })
-    end
     onlyUnnamed:color({ id = "app.unnamed.accent", label = "Unnamed colour", desc = "The line on the Unnamed menu's boxes." })
     if B.Unnamed and B.Unnamed.FONTS then
       local faces = {}
@@ -20059,7 +20270,6 @@ B.pages[#B.pages + 1] = function()
     Config.on("app.gui", applyScope)
     task.defer(applyScope)
     look:segmented({ id = "app.scheme", label = "Scheme", tip = "Dark, light or midnight.", options = { { "dark", "Graphite" }, { "midnight", "Midnight" }, { "light", "Porcelain" } }, width = 232 })
-    onlyEcstasy:custom({ height = 46, name = "Accent", build = accentPicker, ecstasyOnly = true })
     look:slider({ id = "app.glass", label = "Glass", desc = "Clear on the left, tinted on the right.", min = 0, max = 100, step = 1, suffix = "%" })
     look:toggle({ id = "app.blur", label = "Real blur", desc = "Blurs the game behind the window. Needs graphics quality 8 or higher.", bindable = false })
     onlyEcstasy:slider({ id = "app.radius", label = "Corner roundness", tip = "How round the corners are.", min = 40, max = 130, step = 5, suffix = "%" })
@@ -20093,31 +20303,6 @@ B.pages[#B.pages + 1] = function()
       board:slider({ id = "home.boardSize", label = "Opened size", desc = "How much of the screen's width it takes.", min = 30, max = 90, step = 2, suffix = "%" })
       board:dropdown({ id = "home.boardQuality", label = "Picture", tip = "Ultra or HD for the Home film.", options = { { "ultra", "Ultra · 1820×1024" }, { "hd", "HD · 1024×576" } } })
     end
-
-    local intro = page:section({ title = "Intro", icon = "clapperboard" })
-    intro:dropdown({ id = "app.intro", label = "On launch", desc = "Your edits play with their own sound. Shuffle: a different one each time.",
-      options = { { "brand", "Ecstasy brand film" }, { "reel", "Invincible" }, { "lock", "Just use Ecstasy" }, { "prates", "Prates" }, { "richard", "Neverlose vs Ecstasy" }, { "cinematic", "Cinematic" },
-        { "signal", "Signal (your avatar, live)" }, { "quick", "Quick" }, { "shuffle", "Shuffle" }, { "off", "Off" } } })
-    local function anyFilm()
-      local quality = Config.get("app.filmQuality")
-      if B.Film.pick(quality) or (B.REEL and B.Film.pick(quality, B.REEL)) then return true end
-      for _, spec in pairs(B.FILMS or {}) do
-        if B.Film.pick(quality, spec) then return true end
-      end
-      return false
-    end
-    if B.Film and not B.Assets.lite and anyFilm() then
-      intro:slider({ id = "app.introVolume", label = "Music volume", tip = "How loud the intro is.", min = 0, max = 100, step = 5, suffix = "%" })
-      if B.Film.has("hd") and B.Film.has("ultra") then
-        intro:dropdown({ id = "app.filmQuality", label = "Film quality", tip = "Ultra or HD for the intro films.", options = { { "auto", "Auto" }, { "ultra", "Ultra · 1820×1024" }, { "hd", "HD · 1024×576" } } })
-      end
-    end
-    intro:button({ label = "Replay the intro", tip = "Plays your intro again.", text = "Play", run = function()
-      if not B.Loader then return end
-      local chosen = Config.get("app.intro")
-      Window.showActive(false)
-      B.Loader.run(function() Window.showActive(true) end, chosen == "off" and "signal" or chosen)
-    end })
 
     local data = page:section({ title = "Configs", icon = "save", desc = "Feature settings save on their own." })
     data:segmented({ label = "Saved", tip = "One config for every game, or one per game.", options = { { "global", "One for all games" }, { "game", "One per game" } }, default = Config.profileMode, width = 232,
@@ -20175,7 +20360,8 @@ B.pages[#B.pages + 1] = function()
     local function refreshKept(select)
       local names = Config.localList()
       local options = {}
-      for _, name in ipairs(names) do options[#options + 1] = { name, name } end
+      local auto = Config.autoload()
+      for _, name in ipairs(names) do options[#options + 1] = { name, name == auto and (name .. "  (autoload)") or name } end
       if #options == 0 then options[1] = { "", "No saved configs" } end
       local want = (select and table.find(names, select) and select) or (kept.picked and table.find(names, kept.picked) and kept.picked) or names[1]
       keptDrop.options(options)
@@ -20209,6 +20395,23 @@ B.pages[#B.pages + 1] = function()
       local ok, info = Config.localLoad(name)
       Window.toast(ok and { title = name .. " loaded", text = info .. " settings and keys applied.", icon = "circle-check", tone = "ok" }
         or { title = "Not loaded", text = info, icon = "triangle-alert", tone = "warn" })
+    end })
+    keptSection:button({ label = "Autoload selected", desc = "This config loads by itself every time you execute.", text = "Set", bindable = false, run = function()
+      local name = pickedName()
+      if not name then return end
+      local ok = Config.setAutoload(name)
+      refreshKept(name)
+      Window.toast(ok and { title = name .. " will autoload", icon = "circle-check", tone = "ok", time = 2 }
+        or { title = "Not set", text = "The file could not be written.", icon = "triangle-alert", tone = "warn" })
+    end })
+    keptSection:button({ label = "Turn autoload off", desc = "Every execute starts with everything at its default.", text = "Off", bindable = false, run = function()
+      Config.setAutoload(nil)
+      refreshKept()
+      Window.toast({ title = "Autoload off", icon = "circle-check", tone = "ok", time = 2 })
+    end })
+    keptSection:button({ label = "Load last session", desc = "Brings back the settings you had before this execute.", text = "Load", bindable = false, run = function()
+      Window.toast(Config.loadLast() and { title = "Last session loaded", icon = "circle-check", tone = "ok", time = 2 }
+        or { title = "Nothing to load", text = "No earlier settings were found.", icon = "triangle-alert", tone = "warn" })
     end })
     kept.buttons.save = { spec = SAVE, api = keptSection:button({ label = SAVE.label, desc = "Overwrites the selected config with the setup as it is now. It asks first.", text = SAVE.text, bindable = false, run = function()
       local name = pickedName()
@@ -20835,7 +21038,7 @@ B.pages[#B.pages + 1] = function()
     own:keybind({ id = "fly.key.boost", label = "Flight: boost", tip = "Hold to fly faster.", default = "LeftShift" })
     own:keybind({ id = "fly.key.down", label = "Flight: come down", tip = "Hold to go down.", default = "LeftControl" })
     own:toggle({ id = "app.keyHud", label = "Show my keys on screen", desc = "A small list while the hub is hidden, lit for whatever is on.", bindable = false })
-    own:toggle({ id = "app.keyHudLock", label = "Lock where it sits", desc = "Off: drag the list anywhere on screen. On: it stays.", bindable = false })
+    own:toggle({ id = "app.keyHudLock", label = "Lock where it sits", desc = "Off: drag the list and watermark anywhere. On: they stay.", bindable = false })
     own:button({ label = "Back to the corner", tip = "Moves the key list back to its corner.", text = "Reset", bindable = false, run = function()
       Config.set("app.keyHudX", -1)
       Config.set("app.keyHudY", -1)
@@ -22100,14 +22303,13 @@ function U.watermark()
     wear(text(line, "ecstasy", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, TextSize = 12, LayoutOrder = 1 }, true), "TextColor3")
     local rest = text(line, "", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, TextSize = 12, LayoutOrder = 2 })
     local click = hit(frame, { ZIndex = 9 })
-    click.Activated:Connect(B.safe("unnamed.watermark", function() U.show(true) end))
+    local place = UI.movable(frame, click, B.safe("unnamed.watermark", function() U.show(true) end))
     local status = B.Registry and B.Registry.status and B.Registry.status() or {}
     local where = lower(status.name or "universal")
     local who = lower(B.LP.Name)
     local function seat()
-      local inset = UI.inset()
       sizer.Scale = scaleNow()
-      frame.Position = UDim2.fromOffset(12, math.max(inset.Y, 0) + 10)
+      place()
     end
     seat()
     mark = { frame = frame, seat = seat }
@@ -24837,7 +25039,13 @@ local FONTS = {
   { "tahoma", "Tahoma (vaderpaste)", function() return tahoma() or B.F.proggy end, 1 },
   { "proggy", "Proggy Clean", function() return B.F.proggy end, 1.1 },
   { "proggytiny", "Proggy Tiny", function() return B.F.proggyTiny end, 1.2 },
-  { "monocraft", "Monocraft", function() return B.F.craft end, 0.95 },
+  { "monocraft", "Minecraft", function() return B.Assets.webFont("minecraft") or B.F.craft end, 0.95 },
+  { "silkscreen", "Silkscreen", function() return B.Assets.webFont("silkscreen") or B.F.craft end, 0.85 },
+  { "pixelify", "Pixelify", function() return B.Assets.webFont("pixelify") or B.F.craft end, 1.05 },
+  { "vt323", "VT323", function() return B.Assets.webFont("vt323") or B.F.craft end, 1.2 },
+  { "poppins", "Poppins", function() return B.Assets.webFont("poppins") or Font.fromName("BuilderSans") end, 0.95 },
+  { "grotesk", "Space Grotesk", function() return B.Assets.webFont("grotesk") or Font.fromName("BuilderSans") end, 0.97 },
+  { "montserrat", "Montserrat", function() return Font.fromName("Montserrat") end, 0.95 },
   { "arial", "Arial", function() return Font.fromEnum(Enum.Font.Arial) end, 1 },
   { "roboto", "Roboto Mono", function() return Font.fromName("RobotoMono") end, 0.95 },
   { "builder", "Builder Sans", function() return Font.fromName("BuilderSans") end, 1 },
@@ -25955,7 +26163,7 @@ function V.build()
   swapHit.MouseLeave:Connect(function() swap.BackgroundColor3 = C.field end)
   swapHit.Activated:Connect(B.safe("vader.swap", function()
     if popup and popup.anchor == swapOuter then closePopup(); return end
-    local looks = { { "ecstasy", "ecstasy" }, { "vaderpaste", "vaderpaste" }, { "atlanta", "atlanta" } }
+    local looks = { { "vaderpaste", "vaderpaste" }, { "atlanta", "atlanta" } }
     local items = {}
     for index, look in ipairs(looks) do items[index] = { look[2], look[1] == "vaderpaste" } end
     items[#items + 1] = { "hide menu", false }
@@ -26265,14 +26473,13 @@ function V.watermark()
     wear(text(line, "ecstasy", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 1 }), "TextColor3")
     local rest = text(line, "", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 2 })
     local click = hit(frame, { ZIndex = 9 })
-    click.Activated:Connect(B.safe("vader.watermark", function() V.show(true) end))
+    local place = UI.movable(frame, click, B.safe("vader.watermark", function() V.show(true) end))
     local status = B.Registry and B.Registry.status and B.Registry.status() or {}
     local where = lower(status.name or "universal")
     local who = lower(B.LP.Name)
     local function seat()
-      local inset = UI.inset()
       sizer.Scale = scaleNow()
-      frame.Position = UDim2.fromOffset(12, math.max(inset.Y, 0) + 10)
+      place()
     end
     seat()
     mark = { frame = frame, seat = seat }
@@ -26380,6 +26587,7 @@ function V.start()
     V.watermark()
   end)
   Config.on("app.vader.font", refont)
+  B.Assets.webFontReady:connect(function() refont() end)
   Config.on("app.vader.textSize", refont)
   Motion.every(sweepTyped, 0.1, "vader.sweep")
   Config.on("app.vader.watermark", function() V.watermark() end)
@@ -26456,7 +26664,13 @@ local FONTS = {
   { "tahoma", "Tahoma (Atlanta)", function() return tahoma() or B.F.proggy end, 1 },
   { "proggy", "Proggy Clean", function() return B.F.proggy end, 1.1 },
   { "proggytiny", "Proggy Tiny", function() return B.F.proggyTiny end, 1.2 },
-  { "monocraft", "Monocraft", function() return B.F.craft end, 0.95 },
+  { "monocraft", "Minecraft", function() return B.Assets.webFont("minecraft") or B.F.craft end, 0.95 },
+  { "silkscreen", "Silkscreen", function() return B.Assets.webFont("silkscreen") or B.F.craft end, 0.85 },
+  { "pixelify", "Pixelify", function() return B.Assets.webFont("pixelify") or B.F.craft end, 1.05 },
+  { "vt323", "VT323", function() return B.Assets.webFont("vt323") or B.F.craft end, 1.2 },
+  { "poppins", "Poppins", function() return B.Assets.webFont("poppins") or Font.fromName("BuilderSans") end, 0.95 },
+  { "grotesk", "Space Grotesk", function() return B.Assets.webFont("grotesk") or Font.fromName("BuilderSans") end, 0.97 },
+  { "montserrat", "Montserrat", function() return Font.fromName("Montserrat") end, 0.95 },
   { "arial", "Arial", function() return Font.fromEnum(Enum.Font.Arial) end, 1 },
   { "roboto", "Roboto Mono", function() return Font.fromName("RobotoMono") end, 0.95 },
   { "builder", "Builder Sans", function() return Font.fromName("BuilderSans") end, 1 },
@@ -27574,7 +27788,7 @@ function V.build()
   swapHit.MouseLeave:Connect(function() swap.BackgroundColor3 = C.field end)
   swapHit.Activated:Connect(B.safe("atlanta.swap", function()
     if popup and popup.anchor == swapOuter then closePopup(); return end
-    local looks = { { "ecstasy", "ecstasy" }, { "vaderpaste", "vaderpaste" }, { "atlanta", "atlanta" } }
+    local looks = { { "vaderpaste", "vaderpaste" }, { "atlanta", "atlanta" } }
     local items = {}
     for index, look in ipairs(looks) do items[index] = { look[2], look[1] == "atlanta" } end
     items[#items + 1] = { "hide menu", false }
@@ -27923,14 +28137,13 @@ function V.watermark()
     wear(text(line, "ecstasy", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 1 }), "TextColor3")
     local rest = text(line, "", { Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 2 })
     local click = hit(frame, { ZIndex = 9 })
-    click.Activated:Connect(B.safe("atlanta.watermark", function() V.show(true) end))
+    local place = UI.movable(frame, click, B.safe("atlanta.watermark", function() V.show(true) end))
     local status = B.Registry and B.Registry.status and B.Registry.status() or {}
     local where = shown(status.name or "universal")
     local who = shown(B.LP.Name)
     local function seat()
-      local inset = UI.inset()
       sizer.Scale = scaleNow()
-      frame.Position = UDim2.fromOffset(12, math.max(inset.Y, 0) + 10)
+      place()
     end
     seat()
     mark = { frame = frame, seat = seat }
@@ -28038,6 +28251,7 @@ function V.start()
     V.watermark()
   end)
   Config.on("app.atlanta.font", refont)
+  B.Assets.webFontReady:connect(function() refont() end)
   Config.on("app.atlanta.textSize", refont)
   Motion.every(sweepTyped, 0.1, "atlanta.sweep")
   Config.on("app.atlanta.watermark", function() V.watermark() end)
@@ -32646,7 +32860,7 @@ local function start(hub)
         if state == "up" and O.bait and not O.lure and home and now - baitAt >= baitRest and follows and #DH.plan(guns, clock(now), health, armor, now, every, coming) > 0 then
           visit = { kind = "strike", player = player, character = character, began = now, done = {}, bait = home.Position }
           pin("spot", visit.bait)
-          setStatus("baiting: " .. name)
+          setStatus("drawing in: " .. name)
           return
         end
         local away = home and (torso.Position - home.Position) or Vector3.new(0, 0, 0)
@@ -32679,7 +32893,7 @@ local function start(hub)
           lureAt = now + (visit.show or lureShow) + visit.fire + LURE_REST
           side.lastLure = { player = player, me = me, life = visit.life, till = now + (visit.show or lureShow) + visit.fire + 0.5 }
           pin("spot", spot)
-          setStatus("luring: " .. name)
+          setStatus("decoying: " .. name)
           return
         end
         pin("void")
@@ -32865,7 +33079,7 @@ local function start(hub)
       end
       if age < show then
         pin("spot", visit.lure)
-        setStatus("luring: " .. name)
+        setStatus("decoying: " .. name)
         return
       end
       if age > show + (visit.fire or LURE_FIRE) and not standing then
@@ -32889,7 +33103,7 @@ local function start(hub)
           visit.aims[#visit.aims + 1] = visit.lure + lift * back
         end
         pin("spot", visit.hold)
-        setStatus("luring: " .. name .. (standing and " (hit, a held shot coming)" or " (ring)"))
+        setStatus("decoying: " .. name .. (standing and " (hit, a held shot coming)" or " (ring)"))
         hit = visit.hold
         if age > show + (visit.fire or LURE_FIRE) and not standing then return end
       else
@@ -32909,7 +33123,7 @@ local function start(hub)
         pinned.centre, pinned.fast = visit.centre, false
         pin("strike", player)
         pinned.air = nil
-        setStatus("luring: " .. name .. (standing and " (hit, a held shot coming)" or " (swarm)"))
+        setStatus("decoying: " .. name .. (standing and " (hit, a held shot coming)" or " (swarm)"))
         hit = visit.lure + Vector3.new(0, 4, 0)
         if age < LURE_FROM or (age > show + (visit.fire or LURE_FIRE) and not standing) then return end
       end
@@ -32950,7 +33164,7 @@ local function start(hub)
         return
       end
       followers[player] = now
-      setStatus(visit.proved and ("killing: " .. name) or ("baiting: " .. name))
+      setStatus(visit.proved and ("killing: " .. name) or ("drawing in: " .. name))
     else
       local riding = not visit.bunker and (fast or (visit.fastAt ~= nil and now - visit.fastAt < 0.2))
       if visit.over and not visit.proved and now - visit.over > answerTime() + 0.15 then visit.over = nil end
@@ -32980,7 +33194,7 @@ local function start(hub)
           return
         end
       end
-      local from = (visit.counter and " (counter)") or (visit.snipe and " (snipe)") or (visit.press and " (press)") or (visit.over and " (over it)") or (visit.pounce and " (pounce)") or (visit.den and " (ambush)") or (visit.bunker and visit.flak and " (flak, from a wall)") or (visit.flak and " (flak)") or (visit.edge and " (in a wall)") or (visit.bunker and " (from a wall)") or (visit.swarm and " (swarm)") or (visit.close and " (indoors)") or (visit.above and " (from above)") or (riding and " (riding)") or ""
+      local from = (visit.counter and " (counter)") or (visit.snipe and " (snipe)") or (visit.press and " (camp)") or (visit.over and " (over it)") or (visit.pounce and " (rush)") or (visit.den and " (cut off)") or (visit.bunker and visit.flak and " (scatter, from a wall)") or (visit.flak and " (scatter)") or (visit.edge and " (in a wall)") or (visit.bunker and " (from a wall)") or (visit.swarm and " (swarm)") or (visit.close and " (indoors)") or (visit.above and " (from above)") or (riding and " (riding)") or ""
       if state ~= "up" then
         setStatus("waiting: " .. name .. from)
         return
@@ -34825,24 +35039,24 @@ DH.TUNE = {
   { "core", "CHASE", "Follower range", "This near your trail in the void: a follower.", 30, 400, 5, " st", function(v) CHASE = v end, CHASE },
   { "lure", "LURE_SHOW", "Show time", "How long you show yourself.", 0.05, 0.5, 0.01, " s", function(v) LURE_SHOW = v; if DH.setLureShow then DH.setLureShow(v) end end, LURE_SHOW },
   { "lure", "LURE_FROM", "First claim", "When the first shot goes, after you show.", 0, 1, 0.01, " s", function(v) LURE_FROM = v end, LURE_FROM },
-  { "lure", "LURE_FIRE", "Fire time", "How long it shoots after a lure.", 0.1, 2, 0.02, " s", function(v) LURE_FIRE = v end, LURE_FIRE },
-  { "lure", "LURE_FIRE_COMER", "Fire time (comers)", "The same, for one that comes to lures.", 0.2, 3, 0.05, " s", "K" },
-  { "lure", "LURE_REST", "Rest", "Time in the void between lures.", 0.2, 6, 0.1, " s", function(v) LURE_REST = v end, LURE_REST },
+  { "lure", "LURE_FIRE", "Fire time", "How long it shoots after a decoy.", 0.1, 2, 0.02, " s", function(v) LURE_FIRE = v end, LURE_FIRE },
+  { "lure", "LURE_FIRE_COMER", "Fire time (comers)", "The same, for one that comes to decoys.", 0.2, 3, 0.05, " s", "K" },
+  { "lure", "LURE_REST", "Rest", "Time in the void between decoys.", 0.2, 6, 0.1, " s", function(v) LURE_REST = v end, LURE_REST },
   { "lure", "LURE_HIGH", "Height", "Studs above home it shows at.", 20, 400, 5, " st", function(v) LURE_HIGH = v end, LURE_HIGH },
   { "lure", "LURE_RISE", "Height spread", "Up to this much higher.", 0, 300, 5, " st", function(v) LURE_RISE = v; if DH.tune then DH.tune.rise = v end end, LURE_RISE },
   { "lure", "LURE_ROAM", "Spread", "How far from home it may show.", 0, 800, 10, " st", function(v) LURE_ROAM = v; if DH.tune then DH.tune.roam = v end end, LURE_ROAM },
   { "lure", "LURE_BALL", "Swarm size", "How far out it swarms after showing.", 10, 150, 1, " st", function(v) LURE_BALL = v end, LURE_BALL },
-  { "lure", "LURE_HUSH", "Hush", "Stops luring one that never comes, for this long.", 0, 120, 1, " s", function(v) LURE_HUSH = v end, LURE_HUSH },
+  { "lure", "LURE_HUSH", "Hush", "Stops showing for one that never comes, for this long.", 0, 120, 1, " s", function(v) LURE_HUSH = v end, LURE_HUSH },
   { "ring", "RING_HOLD", "Step time", "Most time on one step.", 0.05, 0.6, 0.01, " s", "K" },
   { "ring", "RING_QUICK", "Quick margin", "How much quicker than it looks it may be.", 0, 0.5, 0.01, " s", "K" },
-  { "ring", "RING_FIRE", "Climb time", "How long a ring lure climbs.", 0.2, 3, 0.05, " s", "K" },
+  { "ring", "RING_FIRE", "Climb time", "How long a ring decoy climbs.", 0.2, 3, 0.05, " s", "K" },
   { "ring", "RING_CLEAR", "Step height", "Studs each step goes up.", 10, 80, 1, " st", "K" },
   { "ring", "RING_STEP", "Claim spacing", "Studs between claims round the ring.", 10, 80, 1, " st", "K" },
   { "ring", "RING_DRAWN", "Draw lag", "How late you see others (0.2 measured).", 0, 0.5, 0.01, " s", "K" },
   { "ring", "RING_SLACK", "Slack", "Timing slack either way.", 0, 0.3, 0.01, " s", "K" },
   { "ring", "RING_COME", "Come-out time", "Extra time it may take to come out.", 0, 0.6, 0.01, " s", "K" },
   { "ring", "RING_TAKEN", "Both steps for", "Start of a step that still shoots from the last.", 0, 0.3, 0.01, " s", "K" },
-  { "ring", "RING_LEAST", "Sightings", "Times seen round lures before it counts.", 2, 20, 1, "", "K" },
+  { "ring", "RING_LEAST", "Sightings", "Times seen round decoys before it counts.", 2, 20, 1, "", "K" },
   { "flak", "HAUNT_SPAN", "Read time", "Seconds of its moves read.", 0.5, 5, 0.1, " s", function(v) HAUNT_SPAN = v end, HAUNT_SPAN },
   { "flak", "HAUNT_LEAST", "Least read", "Seconds needed before it shoots.", 0.1, 3, 0.05, " s", function(v) HAUNT_LEAST = v end, HAUNT_LEAST },
   { "flak", "HAUNT_MOST", "Area", "Biggest area it shoots into.", 20, 300, 5, " st", function(v) HAUNT_MOST = v end, HAUNT_MOST },
@@ -34852,7 +35066,7 @@ DH.TUNE = {
   { "flak", "HAUNT_MARKS", "Places a shot", "Most places in one shot.", 1, 32, 1, "", function(v) HAUNT_MARKS = v; if DH.tune then DH.tune.marks = v end end, HAUNT_MARKS },
   { "flak", "HAUNT_SHELLS", "Places a shell", "For a shotgun shell (five calls a place).", 1, 16, 1, "", function(v) HAUNT_SHELLS = v; if DH.tune then DH.tune.shells = v end end, HAUNT_SHELLS },
   { "ambush", "AMBUSH_SPAN", "In time for", "Seconds after it shows that a shot still lands.", 0.2, 2, 0.05, " s", function(v) AMBUSH_SPAN = v end, AMBUSH_SPAN },
-  { "ambush", "AMBUSH_LEAST", "Sightings", "Places seen in showings before it ambushes.", 1, 30, 1, "", function(v) AMBUSH_LEAST = v end, AMBUSH_LEAST },
+  { "ambush", "AMBUSH_LEAST", "Sightings", "Places seen in showings before it cuts off.", 1, 30, 1, "", function(v) AMBUSH_LEAST = v end, AMBUSH_LEAST },
   { "ambush", "AMBUSH_GRID", "Spacing", "Studs between claims.", 10, 60, 1, " st", function(v) AMBUSH_GRID = v end, AMBUSH_GRID },
   { "ambush", "AMBUSH_MARKS", "Places a shot", "Most places in one claim.", 1, 48, 1, "", function(v) AMBUSH_MARKS = v end, AMBUSH_MARKS },
   { "ambush", "AMBUSH_RANGE", "Gun reach", "Only guns that reach this far.", 50, 300, 5, " st", function(v) AMBUSH_RANGE = v end, AMBUSH_RANGE },
@@ -34867,7 +35081,7 @@ DH.TUNE = {
   { "press", "PERIOD", "Back within", "It must come back this often.", 0.2, 5, 0.1, " s", "PRESS" },
   { "press", "RETRY", "Retry gap", "Time between tries at it.", 0.02, 0.3, 0.01, " s", "PRESS" },
   { "press", "RATE", "Call cap", "Most calls a second.", 100, 2000, 50, "/s", "PRESS" },
-  { "press", "STAY", "Stay", "How long one press lasts with nothing taken.", 0.5, 10, 0.5, " s", "PRESS" },
+  { "press", "STAY", "Stay", "How long one camp break lasts with nothing taken.", 0.5, 10, 0.5, " s", "PRESS" },
   { "press", "MARKS", "Places a try", "Places claimed each try.", 1, 10, 1, "", "PRESS" },
   { "press", "OUTSIDE", "Keep out", "Studs past its gun's reach you keep.", 0, 60, 1, " st", "PRESS" },
   { "press", "FOLLOW_NEAR", "Follower near", "This near your trail, over and over: a follower.", 20, 150, 1, " st", "PRESS" },
@@ -35378,13 +35592,13 @@ local function ragebotPage(hub)
     aim:slider({ id = "dahood.threatWeight", label = "Threat weight", desc = "Smart: how much a gun out, a shot or aim at you counts.", min = 0, max = 10, step = 0.1, default = 1 })
     aim:slider({ id = "dahood.spreadWeight", label = "Spread weight", desc = "Smart: how much one not killed lately counts.", min = 0, max = 10, step = 0.1, default = 1.5 })
     aim:toggle({ id = "dahood.stick", label = "Stick to target", desc = "Keeps on a target once a stay has begun.", default = true })
-    aim:toggle({ id = "dahood.spotMemory", label = "Spot memory", desc = "Against one who keeps hopping: also shoots the places they keep coming back to.", default = false, children = function(sub)
+    aim:toggle({ id = "dahood.spotMemory", label = "Hop memory", desc = "Against one who keeps hopping: also shoots the places they keep coming back to.", default = false, children = function(sub)
       sub:slider({ id = "dahood.spotLife", label = "Forget after", desc = "How long until an unvisited spot counts half as much.", min = 10, max = 180, step = 5, default = 45, suffix = " s" })
     end })
-    aim:toggle({ id = "dahood.salvo", label = "Salvo", desc = "Each gun's next shot goes at someone else in reach.", default = true, children = function(sub)
-      sub:slider({ id = "dahood.salvoWait", label = "Salvo wait", desc = "How long a held shot may wait for one that stands.", min = 0, max = SALVO_WAIT, step = 0.05, default = SALVO_WAIT, suffix = " s" })
+    aim:toggle({ id = "dahood.salvo", label = "Split fire", desc = "Each gun's next shot goes at someone else in reach.", default = true, children = function(sub)
+      sub:slider({ id = "dahood.salvoWait", label = "Split wait", desc = "How long a held shot may wait for one that stands.", min = 0, max = SALVO_WAIT, step = 0.05, default = SALVO_WAIT, suffix = " s" })
     end })
-    aim:toggle({ id = "dahood.pipeline", label = "Pipeline", desc = "Shoots another while a body is not ready to stomp.", default = true })
+    aim:toggle({ id = "dahood.pipeline", label = "Overlap", desc = "Shoots another while a body is not ready to stomp.", default = true })
     aim:toggle({ id = "dahood.walls", label = "Walls", desc = "Aims just outside a wall at one hiding in it.", default = true })
     extend("ragebot", page)
 
@@ -35397,7 +35611,7 @@ local function ragebotPage(hub)
       options = { { "fastest", "Knock first" }, { "all", "Every gun" } }, default = "fastest", width = 190 })
     guns:segmented({ id = "dahood.part", label = "Aim at", desc = "Head: twice the damage. Torso: what you asked for.", options = { { "head", "Head" }, { "torso", "Torso" } }, default = "torso" })
     guns:toggle({ id = "dahood.smartReload", label = "Smart reload", desc = "Reloads the gun that brings back the most kills first.", default = true })
-    guns:toggle({ id = "dahood.oneTap", label = "Whole-turn taps", desc = "Pounces with a turn the server holds whole: 2 shells at the torso.", default = false })
+    guns:toggle({ id = "dahood.oneTap", label = "Full taps", desc = "Rushes with a turn the server holds whole: 2 shells at the torso.", default = false })
     guns:toggle({ id = "dahood.armorSafe", label = "Safe armor", desc = "Buys armor when hunters are down, at the pad by home.", default = false })
     guns:note({ icon = "info", text = "Head hits do double. Drum Shotgun: 7 one-shot shells a reload." })
 
@@ -35408,7 +35622,7 @@ local function ragebotPage(hub)
     ahead:slider({ id = "dahood.leadBase", label = "Lead base", desc = "The fixed part. Auto uses 0.1.", min = 0, max = 0.5, step = 0.005, default = LEAD_BASE, suffix = " s" })
     ahead:slider({ id = "dahood.leadMult", label = "Ping multiplier", desc = "Times your ping. Auto uses 2.", min = 0, max = 8, step = 0.05, default = 2, suffix = "x" })
     ahead:toggle({ id = "dahood.learn", label = "Learn", desc = "Aims along their real path, curves too, and learns each player's moves.", default = true })
-    ahead:toggle({ id = "dahood.snipe", label = "Sky sniper", desc = "Shoots a bot waiting in the sky where its next spot will be.", default = true,
+    ahead:toggle({ id = "dahood.snipe", label = "Sky shot", desc = "Shoots a bot waiting in the sky where its next spot will be.", default = true,
       tip = "Reads the ball it hops round and runs its own rule to guess the next spot. Uses the Rifle, from out of its counter's reach." })
 
     local after = page:section({ title = "Stomp", icon = "footprints" })
@@ -35418,19 +35632,19 @@ local function ragebotPage(hub)
       sub:slider({ id = "dahood.stompUp", label = "Stomp height", desc = "It counts from 1.5 to 9.5 studs up.", min = STOMP_LOW, max = STOMP_UP, step = 0.5, default = 3.5, suffix = " st" })
       sub:slider({ id = "dahood.stompEvery", label = "Stomp retry", desc = "A missed stomp blocks the next for 0.55 s.", min = STOMP_MISS, max = 2, step = 0.05, default = STOMP_MISS, suffix = " s" })
     end })
-    after:toggle({ id = "dahood.cross", label = "Cross fire", desc = "A free gun knocks anyone else hunted in reach.", default = true })
+    after:toggle({ id = "dahood.cross", label = "Side shots", desc = "A free gun knocks anyone else hunted in reach.", default = true })
 
     local timing = page:section({ title = "Timing", icon = "timer", desc = "When shots go after you arrive." })
     timing:slider({ id = "dahood.arrive", label = "Arrive delay", desc = "Wait after a long hop before the first shot.", min = ARRIVE, max = 1, step = 0.01, default = ARRIVE, suffix = " s" })
-    timing:toggle({ id = "dahood.bait", label = "Bait", desc = "With Lure off: stops at home so a follower comes to you.", default = true })
-    timing:toggle({ id = "dahood.flak", label = "Flak", desc = "A target that never holds still is shot at the places it has been.", default = true })
-    timing:toggle({ id = "dahood.flakOpen", label = "Open flak", desc = "Off: flak only from inside a wall. Safer against many.", default = true })
-    timing:toggle({ id = "dahood.lure", label = "Lure", desc = "Shows for a blink so a hider or follower comes, then shoots where it does.", default = true })
-    timing:toggle({ id = "dahood.ringLure", label = "Ring lure", desc = "One that keeps a set way off you: climbs past its shots, shoots its ring.", default = true })
-    timing:toggle({ id = "dahood.ambush", label = "Ambush", desc = "One that shows itself is shot where it goes next, from far off.", default = true })
-    timing:toggle({ id = "dahood.pounce", label = "Pounce", desc = "With a gun that knocks in one shot, it goes in close instead.", default = true })
-    timing:toggle({ id = "dahood.press", label = "Press", desc = "A hider that keeps coming back to one spot is shot there. Backs off if hurt.", default = true })
-    timing:toggle({ id = "dahood.padTrap", label = "Armor pad trap", desc = "One that loses armor is shot on the pad it buys it back at.", default = true })
+    timing:toggle({ id = "dahood.bait", label = "Home trap", desc = "With Decoy off: stops at home so a follower comes to you.", default = true })
+    timing:toggle({ id = "dahood.flak", label = "Scatter", desc = "A target that never holds still is shot at the places it has been.", default = true })
+    timing:toggle({ id = "dahood.flakOpen", label = "Open scatter", desc = "Off: scatter only from inside a wall. Safer against many.", default = true })
+    timing:toggle({ id = "dahood.lure", label = "Decoy", desc = "Shows for a blink so a hider or follower comes, then shoots where it does.", default = true })
+    timing:toggle({ id = "dahood.ringLure", label = "Ring decoy", desc = "One that keeps a set way off you: climbs past its shots, shoots its ring.", default = true })
+    timing:toggle({ id = "dahood.ambush", label = "Cut off", desc = "One that shows itself is shot where it goes next, from far off.", default = true })
+    timing:toggle({ id = "dahood.pounce", label = "Rush", desc = "With a gun that knocks in one shot, it goes in close instead.", default = true })
+    timing:toggle({ id = "dahood.press", label = "Camp breaker", desc = "A hider that keeps coming back to one spot is shot there. Backs off if hurt.", default = true })
+    timing:toggle({ id = "dahood.padTrap", label = "Rebuy trap", desc = "One that loses armor is shot on the pad it buys it back at.", default = true })
     timing:slider({ id = "dahood.seen", label = "Seen time", desc = "How long a target must hold still first.", min = 0, max = 0.5, step = 0.01, default = 0.05, suffix = " s" })
     timing:slider({ id = "dahood.shieldLead", label = "Shield lead", desc = "How early you are in place before a shield ends.", min = 0, max = 1, step = 0.05, default = 0.1, suffix = " s" })
     timing:slider({ id = "dahood.margin", label = "Rate margin", tip = "Extra wait between shots. Higher is safer, lower is faster.", min = RATE_MARGIN, max = 0.2, step = 0.005, default = RATE_MARGIN, suffix = " s" })
@@ -35548,9 +35762,9 @@ local function resolverPage(hub)
       DH.tuneReset()
       Window.toast({ title = "Resolver reset", text = "Back to the measured numbers.", icon = "radar", time = 2.5 })
     end })
-    core:toggle({ id = "dahood.snipeGuard", label = "Snipe guard", desc = "A target that shot the lure body from out of its reach: the body goes to the void at once instead of staying in the open, and it is not shown another for a while.", default = true })
+    core:toggle({ id = "dahood.snipeGuard", label = "Long shot guard", desc = "A target that shot the decoy body from out of its reach: the body goes to the void at once instead of staying in the open, and it is not shown another for a while.", default = true })
     core:toggle({ id = "dahood.deathReport", label = "Death reports", desc = "Writes a line to the feed and the console when you are knocked or killed: what the hunt was doing, how far he was, how soon the first shot went.", default = false })
-    core:toggle({ id = "dahood.baitGuard", label = "Bait guard", desc = "A target that shows a body to be struck and hops out of reach as the body arrives: the strike is dropped and the body goes to the void before the shot comes.", default = true })
+    core:toggle({ id = "dahood.baitGuard", label = "Fake-out guard", desc = "A target that shows a body to be struck and hops out of reach as the body arrives: the strike is dropped and the body goes to the void before the shot comes.", default = true })
     core:toggle({ id = "dahood.autotune", label = "Auto-tune", desc = "Watches which shots the server takes and tunes the lag guess, retry gap, tries and claims a shot toward landing sooner. Your numbers from before are kept.", default = false })
     core:button({ id = "dahood.autotuneRevert", label = "Revert auto-tune", desc = "Back to the numbers you had when Auto-tune was switched on.", text = "Revert", run = function()
       local put = DH.tuneRevert()
@@ -35578,8 +35792,8 @@ local function resolverPage(hub)
     core:toggle({ id = "dahood.strikeSnap", label = "Strike on snap", desc = "For a target that freezes, then suddenly updates position: bypasses the extra hopper settling wait briefly after that snap. Experimental; the visible position may still differ from the server hitbox.", default = false, children = function(sub)
       sub:slider({ id = "dahood.strikeSnapMin", label = "Minimum freeze", desc = "How long the target must have stayed still before a snap qualifies.", min = 0.25, max = 5, step = 0.05, default = 0.75, suffix = " s" })
     end })
-    for _, group in ipairs({ { "lure", "Lure", "eye" }, { "ring", "Ring lure", "orbit" }, { "flak", "Flak", "zap" }, { "ambush", "Ambush", "crosshair" },
-      { "pounce", "Pounce", "footprints" }, { "press", "Press", "target" }, { "swarm", "Swarm", "gauge" } }) do
+    for _, group in ipairs({ { "lure", "Decoy", "eye" }, { "ring", "Ring decoy", "orbit" }, { "flak", "Scatter", "zap" }, { "ambush", "Cut off", "crosshair" },
+      { "pounce", "Rush", "footprints" }, { "press", "Camp breaker", "target" }, { "swarm", "Swarm", "gauge" } }) do
       DH.tuneSliders(page:section({ title = group[2], icon = group[3] }), group[1])
     end
   end })
@@ -35593,7 +35807,7 @@ local function movementPage(hub)
       options = { { "above", "Above" }, { "around", "Around" }, { "circle", "Circle" }, { "behind", "Behind" }, { "random", "Random" }, { "swarm", "Swarm" },
         { "adaptive", "Adaptive" }, { "orbit", "Orbit" }, { "spiral", "Spiral" }, { "helix", "Helix" }, { "figure8", "Figure 8" }, { "wave", "Wave" } }, default = "above" })
     at:toggle({ id = "dahood.frenzy", label = "Frenzy", desc = "Hops between places of that shape and shakes in each. Uses at least 60 studs.", default = true })
-    at:toggle({ id = "dahood.never", label = "Never twice", desc = "A swarm never goes back where it was: flak misses. Wider swarms.", default = false })
+    at:toggle({ id = "dahood.never", label = "Never twice", desc = "A swarm never goes back where it was: scatter misses. Wider swarms.", default = false })
     at:toggle({ id = "dahood.noclip", label = "Noclip", desc = "Your body passes through walls while it works.", default = true })
     at:toggle({ id = "dahood.bunker", label = "Bunker", desc = "Stands inside a wall or floor: their shots hit the wall.", default = true })
     at:slider({ id = "dahood.exposeMax", label = "Expose max", desc = "Then on to a new place. 0 is no limit.", min = 0, max = 1, step = 0.01, default = 0, suffix = " s" })
@@ -36618,7 +36832,7 @@ local function start()
       done(show.taken and "taken" or (show.seen and "missed") or "time", now)
       return
     end
-    say("apex: pounce trap (" .. target.Name .. ")" .. (show.seen and " seen" or ""))
+    say("apex: rush trap (" .. target.Name .. ")" .. (show.seen and " seen" or ""))
     if not (show.seen and show.near and torso) or now - show.perchAt < K.PERCH_RIPE then return end
     local part = partOf(target)
     if not part then return end
@@ -36774,7 +36988,7 @@ local function start()
     else
       F, offset = swarmF(m, L, top)
     end
-    if not F then note("noF", { ladder = ladder }); count("noF"); A.why = "no place to come to its lure"; return false end
+    if not F then note("noF", { ladder = ladder }); count("noF"); A.why = "no place to come to its decoy"; return false end
     local comer = A.comerAt ~= nil and now - A.comerAt < 280
     local lureStart = (m.kindAt or now) - K.DRAW - 0.03
     local fire = ladder and 0.9 or (comer and 1.1 or 0.42)
@@ -36816,7 +37030,7 @@ local function start()
       done(eat.taken and "taken" or m.ff and "shielded" or "time", now)
       return
     end
-    say("apex: lure eater (" .. target.Name .. ")" .. (eat.ladder and " ladder" or eat.comer and " comer" or ""))
+    say("apex: decoy eater (" .. target.Name .. ")" .. (eat.ladder and " ladder" or eat.comer and " comer" or ""))
     if age < K.EAT_FROM or (eat.moved and now - eat.moved < 0.1) then return end
     local part = partOf(target)
     if not part then return end
@@ -36900,7 +37114,7 @@ local function start()
         return true
       end
     end
-    A.why = "no room for a fake lure"
+    A.why = "no room for a fake decoy"
     return false
   end
   local function fakeStep(target, m, now)
@@ -36908,7 +37122,7 @@ local function start()
     local age = now - fake.t0
     api.pin("spot", fake.L)
     if age > K.FAKE_HOLD or fake.taken then done(fake.taken and "taken" or "time", now); return end
-    say("apex: fake lure (" .. target.Name .. ")" .. (fake.seen and " seen" or ""))
+    say("apex: fake decoy (" .. target.Name .. ")" .. (fake.seen and " seen" or ""))
     local torso = torsoOf(target.Character)
     if not (torso and m.out) then return end
     local rel = torso.Position - fake.L
@@ -36956,7 +37170,7 @@ local function start()
     end
     if age < K.SHIELD_FROM - 1.2 and restock(now, true) then return end
     api.pin("spot", spot)
-    say("apex: shield bait (" .. target.Name .. ")")
+    say("apex: shield tease (" .. target.Name .. ")")
     if not ready(K.DB) then reloadSome(now, K.DB) end
     if age < K.SHIELD_FROM then return end
     local part = partOf(target)
@@ -37125,7 +37339,7 @@ local function start()
     if A.mode == "pounce" then
       if m.out and m.kind == "lure" and m.kindAt and now - m.kindAt < 0.15 then
         count("lureInShow")
-        done("its lure", now)
+        done("its decoy", now)
         A.coolUntil = nil
       else
         pounceStep(target, m, now)
@@ -37162,7 +37376,7 @@ local function start()
       if now - (A.lastFakeAt or -math.huge) > K.FAKE_EVERY and startFake(target, m, now) then return true end
     elseif now - (A.lastShowAt or -math.huge) > K.SHOW_EVERY then
       local why = notReady(m, now)
-      if not why and not A.comerAt and now - (A.firstAt or now) < 8 then why = "waiting for its first lure" end
+      if not why and not A.comerAt and now - (A.firstAt or now) < 8 then why = "waiting for its first decoy" end
       if why then A.why = why
       elseif shieldTrap(target, m, me, now, state) then return true
       elseif startShow(target, m, now) then return true end
@@ -37184,7 +37398,7 @@ local function ragebot(page)
   B.Motion.every(function()
     if not (line.frame.Parent and Window.anyOpen()) then return end
     local n = DH.apex.n
-    line.set(string.format("Kills %d, deaths %d. Shows %d, pounces %d, eats %d, shields %d. %s", n.kills or 0, n.deaths or 0, n.shows or 0, n.pounces or 0,
+    line.set(string.format("Kills %d, deaths %d. Shows %d, rushes %d, eats %d, shields %d. %s", n.kills or 0, n.deaths or 0, n.shows or 0, n.pounces or 0,
       n.eats or 0, n.shields or 0, DH.apex.why or ""))
   end, 2, "dahood.apex.line")
 end
@@ -39241,6 +39455,23 @@ local function start()
     return entry ~= nil and roster.isFriend(entry)
   end
   local function partOf(character, kind)
+    local view = workspace.CurrentCamera
+    if kind == "closest" and view then
+      -- the body part nearest the crosshair on screen
+      local middle = (O.fovFollow == "centre") and view.ViewportSize / 2 or UIS:GetMouseLocation()
+      local best, bestD
+      for _, name in ipairs({ "Head", "UpperTorso", "LowerTorso", "Torso", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm",
+        "RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot",
+        "Left Arm", "Right Arm", "Left Leg", "Right Leg" }) do
+        local part = character:FindFirstChild(name)
+        if part and part:IsA("BasePart") then
+          local p = view:WorldToViewportPoint(part.Position)
+          local d = p.Z > 0 and (Vector2.new(p.X, p.Y) - middle).Magnitude
+          if d and (not bestD or d < bestD) then best, bestD = part, d end
+        end
+      end
+      if best then return best end
+    end
     for _, name in ipairs(PARTS[kind] or PARTS.torso) do
       local part = character:FindFirstChild(name)
       if part and part:IsA("BasePart") then return part end
@@ -40002,7 +40233,7 @@ local function page(hub)
       sub:color({ id = "dahood.stickyColor", label = "Lasso colour", tip = "The lasso's colour.", default = Color3.fromRGB(255, 92, 205) })
     end })
     aim:button({ id = "dahood.stickyClear", label = "Let go", desc = "Sticky aim lets go. Bind it to a key.", text = "Let go", run = function() combat.sticky = nil end })
-    aim:segmented({ id = "dahood.aimPart", label = "Aim at", tip = "Which part of them to aim for.", options = { { "torso", "Torso" }, { "head", "Head" }, { "root", "Root" } }, default = "torso", width = 210 })
+    aim:segmented({ id = "dahood.aimPart", label = "Aim at", tip = "Which part of them to aim for.", options = { { "torso", "Torso" }, { "head", "Head" }, { "root", "Root" }, { "closest", "Closest" } }, default = "torso", width = 270 })
     aim:toggle({ id = "dahood.aimPredict", label = "Lead", desc = "Aims where they are going.", default = true })
     aim:toggle({ id = "dahood.aimVisible", label = "Visible only", tip = "Skips anyone behind a wall.", default = true })
     aim:toggle({ id = "dahood.aimKnocked", label = "Skip knocked", tip = "Leaves knocked players alone.", default = true })
@@ -41059,31 +41290,62 @@ local function start()
     if player.Character then fx.tappedOnce[player.Character] = true end
     if not O.oneTapBanner then return end
     if banner and banner.Parent then banner:Destroy() end
-    local holder = UI.frame(layer, { Name = "OneTap", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.34), Size = UDim2.fromOffset(460, 84) })
+    local RED, WHITE = Color3.fromRGB(255, 64, 96), Color3.new(1, 1, 1)
+    local holder = UI.frame(layer, { Name = "OneTap", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.3), Size = UDim2.fromOffset(420, 120) })
     banner = holder
-    local scale = Instance.new("UIScale")
-    scale.Scale = 1.45
-    scale.Parent = holder
-    local title = UI.new("TextLabel", { Name = "Title", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 50), FontFace = B.F.wideBlack, TextSize = 44,
-      Text = "ONE TAP", TextColor3 = Color3.new(1, 1, 1), TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0.3, Parent = holder })
-    local line = UI.frame(holder, { Name = "Line", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 52), Size = UDim2.fromOffset(0, 3),
-      BackgroundTransparency = 0, Theme = { BackgroundColor3 = "accent" } })
-    local who = UI.new("TextLabel", { Name = "Who", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 60), Size = UDim2.new(1, 0, 0, 20), FontFace = B.F.mono500,
-      TextSize = 14, Text = string.format("%s%s", string.upper(player.Name), run > 1 and string.format("   x%d", run) or ""), TextColor3 = Color3.new(1, 1, 1),
+    local function box(name, size, position, color, turn)
+      return UI.frame(holder, { Name = name, AnchorPoint = Vector2.new(0.5, 0.5), Size = size, Position = position, BackgroundColor3 = color,
+        BackgroundTransparency = 0, Rotation = turn or 0 })
+    end
+    local middle = UDim2.new(0.5, 0, 0.5, -8)
+    local ripple = box("Ripple", UDim2.fromOffset(44, 44), middle, WHITE, 45)
+    ripple.BackgroundTransparency = 1
+    local edge = Instance.new("UIStroke"); edge.Color, edge.Thickness, edge.Parent = RED, 2, ripple
+    local diamond = box("Diamond", UDim2.fromOffset(52, 52), middle, Color3.fromRGB(14, 12, 20), 45)
+    local rim = Instance.new("UIStroke"); rim.Color, rim.Thickness, rim.Parent = RED, 2, diamond
+    local face = UI.new("ImageLabel", { Name = "Face", AnchorPoint = Vector2.new(0.5, 0.5), Position = middle, Size = UDim2.fromOffset(44, 44), BackgroundTransparency = 1,
+      Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(player.UserId) .. "&w=150&h=150", ZIndex = 3, Parent = holder })
+    local round = Instance.new("UICorner"); round.CornerRadius, round.Parent = UDim.new(1, 0), face
+    local slashes = { box("Slash", UDim2.fromOffset(0, 2), UDim2.new(0.5, -46, 0.5, -8), RED, -24), box("Slash", UDim2.fromOffset(0, 2), UDim2.new(0.5, 46, 0.5, -8), RED, -24) }
+    local function word(text, right)
+      local label = UI.new("TextLabel", { Name = text, BackgroundTransparency = 1, AnchorPoint = Vector2.new(right and 0 or 1, 0.5), Size = UDim2.fromOffset(150, 46),
+        FontFace = B.F.wideBlack, TextSize = 36, Text = text, TextColor3 = WHITE, TextStrokeColor3 = RED, TextStrokeTransparency = 0.35,
+        TextXAlignment = right and Enum.TextXAlignment.Left or Enum.TextXAlignment.Right, Parent = holder })
+      return label
+    end
+    local one, tap = word("ONE", false), word("TAP", true)
+    local who = UI.new("TextLabel", { Name = "Who", BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0.5, 34), Size = UDim2.new(1, 0, 0, 18), FontFace = B.F.mono500,
+      TextSize = 13, Text = string.format("//  %s%s  //", player.DisplayName, run > 1 and string.format("   x%d", run) or ""), TextColor3 = WHITE,
       TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0.45, Parent = holder })
-    Motion.tween(0.22, Motion.ease.outBack, function(p)
+    local function place(out)
+      one.Position = UDim2.new(0.5, -48 - out, 0.5, -8)
+      tap.Position = UDim2.new(0.5, 48 + out, 0.5, -8)
+    end
+    place(120)
+    Motion.tween(0.26, Motion.ease.outBack, function(p)
       if not holder.Parent then return end
-      scale.Scale = 1.45 - 0.45 * p
-      line.Size = UDim2.fromOffset(math.floor(240 * math.clamp(p, 0, 1)), 3)
+      local seen = math.clamp(p, 0, 1)
+      place(120 * (1 - p))
+      one.TextTransparency, tap.TextTransparency = 1 - seen, 1 - seen
+      diamond.Rotation = 45 + 180 * (1 - p)
+      for _, slash in ipairs(slashes) do slash.Size = UDim2.fromOffset(34 * seen, 2) end
     end)
-    task.delay(0.9, function()
+    Motion.tween(0.45, Motion.ease.outCubic, function(p)
+      if not holder.Parent then return end
+      local size = 44 + 70 * p
+      ripple.Size = UDim2.fromOffset(size, size)
+      edge.Transparency = p
+    end)
+    task.delay(1, function()
       if not (B.alive and holder.Parent) then return end
-      Motion.tween(0.4, Motion.ease.inCubic, function(p)
+      Motion.tween(0.3, Motion.ease.inCubic, function(p)
         if not holder.Parent then return end
-        holder.Position = UDim2.new(0.5, 0, 0.34, -14 * p)
-        title.TextTransparency, title.TextStrokeTransparency = p, 0.3 + 0.7 * p
+        place(90 * p)
+        one.TextTransparency, one.TextStrokeTransparency = p, 0.35 + 0.65 * p
+        tap.TextTransparency, tap.TextStrokeTransparency = p, 0.35 + 0.65 * p
         who.TextTransparency, who.TextStrokeTransparency = p, 0.45 + 0.55 * p
-        line.BackgroundTransparency = p
+        face.ImageTransparency, diamond.BackgroundTransparency, rim.Transparency = p, p, p
+        for _, slash in ipairs(slashes) do slash.BackgroundTransparency = p end
       end, function() if holder.Parent then holder:Destroy() end end)
     end)
   end
@@ -43087,7 +43349,7 @@ local function start()
     if key ~= show.perch then show.perch, show.perchAt = key, now end
     api.pin("spot", here)
     if age > K.POUNCE_END or show.taken then done(show.taken and "taken" or "time", now); return end
-    say("mirror: pounce trap (" .. target.Name .. ")" .. (show.seen and " seen" or ""))
+    say("mirror: rush trap (" .. target.Name .. ")" .. (show.seen and " seen" or ""))
     if age < K.CLAIM_FROM or now - show.perchAt < K.PERCH_RIPE or not ready(K.DB) then return end
     local part = partOf(target)
     if not part then return end
@@ -43189,7 +43451,7 @@ local function start()
       done(eat.taken and "taken" or eat.ladder and "ladder" or m.ff and "shielded" or "time", now)
       return
     end
-    say("mirror: lure eater (" .. target.Name .. ")" .. (eat.comer and " comer" or ""))
+    say("mirror: decoy eater (" .. target.Name .. ")" .. (eat.comer and " comer" or ""))
     if age < K.EAT_FROM then return end
     local part = partOf(target)
     if not part then return end
@@ -43216,7 +43478,7 @@ local function start()
     local age = now - since
     if age >= K.SHIELD_LEAVE then api.pin("void"); say("mirror: shield over (void)"); return end
     api.pin("spot", spot)
-    say("mirror: shield bait (" .. target.Name .. ")")
+    say("mirror: shield tease (" .. target.Name .. ")")
     if not ready(K.DB) then reloadSome(now) end
     if age < K.SHIELD_FROM then return end
     local part = partOf(target)
@@ -43288,13 +43550,13 @@ local function start()
 end
 
 local function ragebot(page)
-  local section = page:section({ title = "Mirror", icon = "copy", desc = "Traps for a bot that runs this hub: its pounce, its lures, your shield." })
+  local section = page:section({ title = "Mirror", icon = "copy", desc = "Traps for a bot that runs this hub: its rush, its decoys, your shield." })
   section:toggle({ id = "dahood.mirror", label = "Beat mirror bots", desc = "Its own moves, used against it. Double-Barrel and Rifle.", default = false })
   local line = section:note({ icon = "activity", text = "" })
   B.Motion.every(function()
     if not (line.frame.Parent and Window.anyOpen()) then return end
     local m = DH.mirror
-    line.set(string.format("Shows %d, pounces seen %d, lures met %d, shields %d. Tries %d, taken %d.", m.shows, m.pounces, m.eats, m.shields, m.tries, m.taken))
+    line.set(string.format("Shows %d, rushes seen %d, decoys met %d, shields %d. Tries %d, taken %d.", m.shows, m.pounces, m.eats, m.shields, m.tries, m.taken))
   end, 2, "dahood.mirror.line")
 end
 
@@ -46798,7 +47060,7 @@ local function boot()
       reveal()
     end
   end
-  if B.Loader then B.Loader.run(begin) else begin() end
+  begin()
   B.bootMs = math.floor((os.clock() - B.bootClock) * 1000)
 end
 
