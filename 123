@@ -40882,23 +40882,123 @@ local function start()
 
     local LOOKS = { forcefield = Enum.Material.ForceField, neon = Enum.Material.Neon, glass = Enum.Material.Glass }
     local worn = {}
+    local activeTool
     local function unwear()
       for part, was in pairs(worn) do
-        if part.Parent then part.Material, part.Color = was[1], was[2] end
+        for _, connection in ipairs(was.connections or {}) do
+          pcall(function() connection:Disconnect() end)
+        end
+        if part.Parent then
+          pcall(function()
+            part.Material, part.Color = was.material, was.color
+            if part:IsA("MeshPart") and was.meshTexture ~= nil then part.TextureID = was.meshTexture end
+            if was.specialMesh and was.specialMesh.Parent then was.specialMesh.TextureId = was.specialTexture end
+          end)
+          for _, item in ipairs(was.overlays or {}) do
+            pcall(function()
+              if item.object and item.object.Parent == nil then item.object.Parent = item.parent end
+              if item.object and item.object.Parent and item.transparency ~= nil then
+                item.object.Transparency = item.transparency
+              end
+            end)
+          end
+        end
       end
       table.clear(worn)
+      activeTool = nil
     end
+
+    local lastGunLook = 0
     local function gunLook()
+      -- The skin changer can rebuild/update the cosmetic model. Reconcile at a
+      -- modest rate instead of rewriting every part on every rendered frame.
+      local now = os.clock()
+      if now - lastGunLook < 0.10 then return end
+      lastGunLook = now
       local character = LP.Character
-      local tool = O.gunLook and character and character:FindFirstChildOfClass("Tool")
-      if not (tool and tool:FindFirstChild("Ammo")) then unwear(); return end
-      for part in pairs(worn) do
-        if not part:IsDescendantOf(tool) then unwear(); break end
+      local tool
+      if O.gunLook and character then
+        -- The skin changer uses the Tool's Default part and may add an EcstasySkin clone.
+        -- Select that weapon specifically instead of an unrelated equipped Tool.
+        for _, child in ipairs(character:GetChildren()) do
+          if child:IsA("Tool") and child:FindFirstChild("Default") then
+            tool = child
+            break
+          end
+        end
       end
+      if not tool then unwear(); return end
+      if activeTool ~= tool then
+        unwear()
+        activeTool = tool
+      end
+
+      local material = LOOKS[O.gunLookMaterial] or Enum.Material.ForceField
       for _, part in ipairs(tool:GetDescendants()) do
         if part:IsA("BasePart") and part.Transparency < 1 then
-          if not worn[part] then worn[part] = { part.Material, part.Color } end
-          part.Material, part.Color = LOOKS[O.gunLookMaterial] or Enum.Material.ForceField, O.gunLookColor
+          if not worn[part] then
+            local was = { material = part.Material, color = part.Color, overlays = {} }
+            if part:IsA("MeshPart") then was.meshTexture = part.TextureID end
+            local special = part:FindFirstChildOfClass("SpecialMesh")
+            if special then
+              was.specialMesh, was.specialTexture = special, special.TextureId
+            end
+            -- Textures and SurfaceAppearance can completely cover Material on skinned meshes.
+            -- Temporarily hide them so the selected gun material is actually visible.
+            for _, overlay in ipairs(part:GetDescendants()) do
+              if overlay:IsA("SurfaceAppearance") then
+                was.overlays[#was.overlays + 1] = { object = overlay, parent = overlay.Parent }
+                overlay.Parent = nil
+              elseif overlay:IsA("Decal") or overlay:IsA("Texture") then
+                was.overlays[#was.overlays + 1] = {
+                  object = overlay, parent = overlay.Parent, transparency = overlay.Transparency
+                }
+                overlay.Transparency = 1
+              end
+            end
+            was.connections = {}
+            worn[part] = was
+            -- Re-assert the full look immediately when another local system
+            -- changes a weapon part. In particular, the skin changer can update
+            -- the mesh texture after a skin is selected while this is enabled.
+            local applyingLook = false
+            local function holdLook()
+              if applyingLook or not O.gunLook or activeTool ~= tool or not part.Parent
+                or not part:IsDescendantOf(tool) then return end
+              applyingLook = true
+              pcall(function()
+                local wantedMaterial = LOOKS[O.gunLookMaterial] or Enum.Material.ForceField
+                if part:IsA("MeshPart") and part.TextureID ~= "" then part.TextureID = "" end
+                local currentSpecial = part:FindFirstChildOfClass("SpecialMesh")
+                if currentSpecial and currentSpecial.TextureId ~= "" then currentSpecial.TextureId = "" end
+                if part.Material ~= wantedMaterial then part.Material = wantedMaterial end
+                if part.Color ~= O.gunLookColor then part.Color = O.gunLookColor end
+              end)
+              applyingLook = false
+            end
+            was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("Material"):Connect(holdLook)
+            was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("Color"):Connect(holdLook)
+            if part:IsA("MeshPart") then
+              was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("TextureID"):Connect(holdLook)
+            end
+            local special = part:FindFirstChildOfClass("SpecialMesh")
+            if special then
+              was.connections[#was.connections + 1] = special:GetPropertyChangedSignal("TextureId"):Connect(holdLook)
+            end
+          end
+          pcall(function()
+            if part:IsA("MeshPart") and part.TextureID ~= "" then part.TextureID = "" end
+            local special = part:FindFirstChildOfClass("SpecialMesh")
+            if special and special.TextureId ~= "" then special.TextureId = "" end
+            if part.Material ~= material then part.Material = material end
+            if part.Color ~= O.gunLookColor then part.Color = O.gunLookColor end
+          end)
+        end
+      end
+
+      for part in pairs(worn) do
+        if not part.Parent or not part:IsDescendantOf(tool) then
+          worn[part] = nil
         end
       end
     end
@@ -40908,7 +41008,7 @@ local function start()
     B.connect(S.RunService.RenderStepped, function()
       aimLine()
       local now = os.clock()
-      if now - lastSlow >= 0.25 then lastSlow = now; gunLook() end
+      gunLook()
       if O.armorBurst and now - lastArmorScan >= 0.1 then
         lastArmorScan = now
         for _, player in ipairs(S.Players:GetPlayers()) do
@@ -41017,7 +41117,12 @@ local function start()
 
   -- ---- shots ----
   local function shot()
-    if O.shotSound ~= "off" then play(O.shotSound, O.shotVolume / 100, 0.97 + math.random() * 0.06) end
+    if O.muteAll or (O.muteGuns == "always") or (O.muteGuns == "auto" and (DH.on or DH.farming == true)) then
+      fx.shots = (fx.shots or 0) + 1
+      return
+    end
+    -- Shot sound is applied directly to the weapon Sound instances in tend();
+    -- do not play a second overlay here or every shot would double up.
     fx.shots = (fx.shots or 0) + 1
   end
   fx.shot = shot
@@ -41030,7 +41135,31 @@ local function start()
       if due <= 0.02 then shot() else task.delay(due, function() if B.alive then shot() end end) end
     end
   end)
-  local GUN_SOUNDS = { ShootSound = true, MG = true, DefaultShoot = true, NoAmmo = true }
+  local GUN_SOUNDS = {
+    ShootSound = true, MG = true, DefaultShoot = true, NoAmmo = true,
+    Shoot = true, Shot = true, Fire = true, FireSound = true, Gunshot = true,
+    ShotSound = true, Shoot1 = true, Shoot2 = true, Automatic = true,
+  }
+  local function isGunSound(sound)
+    if not sound:IsA("Sound") then return false end
+    if GUN_SOUNDS[sound.Name] then return true end
+    local name = string.lower(sound.Name)
+    if name:find("shoot", 1, true) or name:find("shot", 1, true)
+      or name:find("gunfire", 1, true) or name:find("gunshot", 1, true)
+      or name:find("fire", 1, true) then return true end
+    -- Da Hood weapon audio is often stored under the Tool with nonstandard names.
+    -- Also recognize sounds cloned into Workspace after the weapon fires.
+    local node = sound.Parent
+    while node do
+      if node:IsA("Tool") and node:FindFirstChild("Ammo", true) ~= nil then
+        return true
+      end
+      node = node.Parent
+    end
+    local id = tostring(sound.SoundId):lower()
+    if id ~= "" and fx.gunSoundIds and fx.gunSoundIds[id] then return true end
+    return false
+  end
   -- (done with SoundGroups: the game can set a Sound's Volume whenever it likes, and a copy it makes of the sound keeps the group)
   local function newGroup(volume)
     local group = Instance.new("SoundGroup")
@@ -41043,6 +41172,8 @@ local function start()
   local muted, level = newGroup(0), newGroup(1)
   local hushed = {}               -- sound -> the group it had before (false: none)
   local wired = {}
+  local shotReplaced = {}         -- sound -> its original SoundId
+  fx.gunSoundIds = fx.gunSoundIds or {}
   local function mineOf(sound)
     local me, pack = B.character(), LP:FindFirstChildOfClass("Backpack")
     return (me ~= nil and sound:IsDescendantOf(me)) or (pack ~= nil and sound:IsDescendantOf(pack))
@@ -41065,8 +41196,23 @@ local function start()
     for sound in pairs(hushed) do giveBack(sound) end
   end
   local function tend(sound)
-    if not (sound:IsA("Sound") and GUN_SOUNDS[sound.Name]) then return end
+    if not isGunSound(sound) then return end
     local mine = mineOf(sound)
+    local id = tostring(sound.SoundId):lower()
+    if id ~= "" and not shotReplaced[sound] then fx.gunSoundIds[id] = true end
+    -- Replace the actual weapon sound, rather than layering a second sound on top.
+    -- Keep the original ID so selecting Off restores the weapon's own audio.
+    if mine then
+      local replacement = O.shotSound ~= "off" and fx.RBX[O.shotSound] or nil
+      if replacement then
+        if shotReplaced[sound] == nil then shotReplaced[sound] = sound.SoundId end
+        if sound.SoundId ~= replacement then sound.SoundId = replacement end
+      elseif shotReplaced[sound] ~= nil then
+        local original = shotReplaced[sound]
+        shotReplaced[sound] = nil
+        if sound.Parent and sound.SoundId ~= original then sound.SoundId = original end
+      end
+    end
     if sound.Name == "ShootSound" and mine and not wired[sound] then
       wired[sound] = sound.Played:Connect(B.safe("dahood.shot", function() if not DH.on then shot() end end))
     end
@@ -41111,14 +41257,24 @@ local function start()
   end
   fx.sweep = sweep
   Motion.every(sweep, 3, "dahood.hush")
-  for _, id in ipairs({ "dahood.on", "dahood.cash", "dahood.muteGuns", "dahood.muteAll", "dahood.muteHit", "dahood.hitSound", "dahood.shotVolume" }) do
+  for _, id in ipairs({ "dahood.on", "dahood.cash", "dahood.muteGuns", "dahood.muteAll", "dahood.muteHit", "dahood.hitSound", "dahood.shotSound", "dahood.shotVolume" }) do
     Config.on(id, function() task.defer(function() if B.alive then B.try("dahood.hush", sweep) end end) end)
   end
   B.connect(workspace.DescendantAdded, function(item)
-    if item:IsA("Sound") and GUN_SOUNDS[item.Name] then tend(item) end
+    if item:IsA("Sound") then
+      -- Defer until the sound has been parented into its final weapon/effect
+      -- container; checking immediately can miss the Tool/weapon ancestry.
+      task.defer(function()
+        if B.alive and item.Parent then tend(item) end
+      end)
+    end
   end, "dahood.hush.added")
   B.onUnload:connect(function()
     unhush()
+    for sound, original in pairs(shotReplaced) do
+      if sound.Parent then sound.SoundId = original end
+      shotReplaced[sound] = nil
+    end
     for _, link in pairs(wired) do link:Disconnect() end
     local gui = LP:FindFirstChildOfClass("PlayerGui")
     local theirs = gui and gui:FindFirstChild("HitSound", true)
@@ -44201,7 +44357,13 @@ local function start()
     local function hold()
       if skins.applied[tool] ~= state or not base.Parent then return end
       local undo = state.undo
-      if undo.want and base:IsA("MeshPart") and base.TextureID ~= undo.want then base.TextureID = undo.want end
+      -- Gun material intentionally hides MeshPart textures. Do not fight that
+      -- override by restoring the skin texture until the material feature turns off.
+      local lookOptions = DH.fx and DH.fx.options
+      local gunLookOn = lookOptions and lookOptions.gunLook == true
+      if not gunLookOn and undo.want and base:IsA("MeshPart") and base.TextureID ~= undo.want then
+        base.TextureID = undo.want
+      end
       if undo.clone and base.Transparency ~= 1 then base.Transparency = 1 end
       if undo.clone and not undo.clone.Parent then
         local fresh = dress(base, entry, tool)
