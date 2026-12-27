@@ -46618,6 +46618,252 @@ end
 
 DH.parts[#DH.parts + 1] = { id = "who", start = start, ragebot = ragebot }
 end
+do -- dahood_desync.lua
+-- ============================================================================
+--  Da Hood     invisible and velocity desync, on your own body, apart from the ragebot
+--
+--  After physics (Heartbeat) your body is given what everyone else is to get; before your next frame and before physics the real
+--  values are put back. You walk, look and shoot as you really are.
+--  Underground: the server holds you under the floor. It moves the body, so it stands aside while the ragebot, a farm or an errand
+--  has it.
+--  Velocity: only the speed is false, the body is not moved, so it keeps going through all of those (a fling is the exception:
+--  a fling is a speed).
+-- ============================================================================
+local B = B or ...
+local S, Config = B.S, B.Config
+local DH = B.DaHood
+
+local LEAD, REACH, REDRAW = 0.13, 30, 0.15        -- visualizer only: seconds a shot leads by, furthest it is drawn, how often it moves
+
+local sentBody = nil                              -- set from a send until the real values are back
+local realVel, realSpin, sentVel, sentSpin = nil, nil, nil, nil
+local realCF, sentCF = nil, nil                   -- position, Underground only
+local serverAt, falseVel, lowered = nil, nil, false
+local body, readyAt, frame = nil, 0, 0
+local ghost, ghostFor, line = nil, nil, nil
+local shown, shownAt = Vector3.zero, 0
+
+local function parts()
+  local character = B.LP.Character
+  if not character then return nil end
+  return character, character:FindFirstChild("HumanoidRootPart"), character:FindFirstChildOfClass("Humanoid")
+end
+
+-- an axis still holding what was sent gets the real one back; an axis something else has written since is left as written
+local function axis(now, sent, real)
+  if math.abs(now - sent) <= math.max(0.5, math.abs(sent) * 1e-5) then return real end
+  return now
+end
+local function back(now, sent, real)
+  return Vector3.new(axis(now.X, sent.X, real.X), axis(now.Y, sent.Y, real.Y), axis(now.Z, sent.Z, real.Z))
+end
+
+local function restore()
+  local root = sentBody
+  if not root then return end
+  local cf, put, vel, spin, putVel, putSpin = realCF, sentCF, realVel, realSpin, sentVel, sentSpin
+  sentBody, realCF, sentCF, realVel, realSpin, sentVel, sentSpin = nil, nil, nil, nil, nil, nil, nil
+  if not root.Parent then return end
+  if cf then
+    -- anything that moved the body since (a teleport, a speed step) is kept, carried over to where you really are
+    local now = root.CFrame
+    local moved = now.Position - put.Position
+    if moved.Magnitude < 40 then root.CFrame = cf.Rotation + (cf.Position + moved) end
+  end
+  root.AssemblyLinearVelocity = back(root.AssemblyLinearVelocity, putVel, vel)
+  root.AssemblyAngularVelocity = back(root.AssemblyAngularVelocity, putSpin, spin)
+end
+
+local function either() return math.random() < 0.5 and -1 or 1 end
+local function fakeVelocity(kind)
+  if kind == "high" then return Vector3.new(16384 * either(), 16384 * either(), 16384 * either())
+  elseif kind == "sky" then return Vector3.new(0, 16384, 0)
+  elseif kind == "zero" then return Vector3.zero
+  elseif kind == "random" then return Vector3.new(math.random(-1000000, 1000000), math.random(-1000000, 1000000), math.random(-1000000, 1000000)) end
+  return Vector3.new(300 * either(), 300 * either(), 300 * either())
+end
+
+local function send()
+  restore()
+  frame += 1
+  serverAt, falseVel, lowered = nil, nil, false
+  local under, velocity = Config.get("dahood.under"), Config.get("dahood.velDesync")
+  if not (under or velocity) then return end
+  local _, root, humanoid = parts()
+  if not (root and humanoid and humanoid.Health > 0) or humanoid.Sit then return end
+  if root ~= body then body, readyAt = root, os.clock() + 1.5 end            -- (a new body: the game places it first)
+  if os.clock() < readyAt then return end
+  if DH.on or DH.farming or DH.hiding or DH.errand then under = false end
+  if DH.flinging then velocity = false end
+  if not (under or velocity) then return end
+
+  sentBody = root
+  realVel, realSpin = root.AssemblyLinearVelocity, root.AssemblyAngularVelocity
+  local vel, spin = realVel, realSpin
+  if under then
+    realCF = root.CFrame
+    local cf = CFrame.new(realCF.Position - Vector3.new(0, Config.get("dahood.underDepth"), 0))
+    if Config.get("dahood.underTumble") then
+      cf = cf * CFrame.Angles(math.random() * 6.283, math.random() * 6.283, math.random() * 6.283)
+    else
+      cf = cf * realCF.Rotation
+    end
+    root.CFrame = cf
+    sentCF = root.CFrame
+    vel, lowered = Vector3.zero, true
+  end
+  if velocity then
+    vel = fakeVelocity(Config.get("dahood.velType"))
+    if Config.get("dahood.velSpin") then spin = vel end
+    falseVel = vel
+  end
+  root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = vel, spin
+  sentVel, sentSpin = root.AssemblyLinearVelocity, root.AssemblyAngularVelocity
+  serverAt = root.Position
+end
+
+-- The ragebot, strafe and the rest also run after physics, and write the speed to zero. When one of them ran after send(), what it
+-- wrote is the real speed now, and the false one goes on top of it again.
+local function again(sentOn)
+  local root = sentBody
+  if sentOn ~= frame or not (root and root.Parent and falseVel) then return end
+  local vel, spin = root.AssemblyLinearVelocity, root.AssemblyAngularVelocity
+  if vel ~= sentVel then
+    realVel = vel
+    root.AssemblyLinearVelocity = sentVel
+  end
+  if spin ~= sentSpin then
+    realSpin = spin
+    if Config.get("dahood.velSpin") then root.AssemblyAngularVelocity = sentSpin else sentSpin = spin end
+  end
+  serverAt = root.Position
+end
+
+-- ---- the visualizer: a see-through you where a shot would go, and a line to it ----
+local function dropGhost()
+  if ghost then ghost.model:Destroy() end
+  ghost, ghostFor, line = nil, nil, nil
+end
+local function solid(part)
+  part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
+  part.Material = Enum.Material.ForceField
+end
+local function buildGhost(character)
+  dropGhost()
+  local model = Instance.new("Model")
+  model.Name = B.util.randomName()
+  local copies = {}
+  for _, part in ipairs(character:GetChildren()) do
+    if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" and part.Transparency < 1 then
+      local copy = part:Clone()
+      if copy then
+        for _, child in ipairs(copy:GetChildren()) do if not child:IsA("SpecialMesh") then child:Destroy() end end
+        if copy:IsA("MeshPart") then copy.TextureID = "" end
+        solid(copy)
+        copy.Parent = model
+        copies[part] = copy
+      end
+    end
+  end
+  line = Instance.new("Part")
+  solid(line)
+  line.Material = Enum.Material.Neon
+  line.Parent = model
+  model.Parent = workspace.CurrentCamera
+  ghost, ghostFor = { model = model, copies = copies }, character
+end
+
+-- where someone leading by the false speed would put the shot, from the server's copy of you. Held for a moment at a time, because
+-- a speed that flips every frame cannot be read, and cut short, because the big ones would land miles off the screen.
+local function lead()
+  if not (falseVel and falseVel.Magnitude > 1) then return Vector3.zero end
+  local now = os.clock()
+  if now - shownAt >= REDRAW then
+    local offset = falseVel * LEAD
+    if offset.Magnitude > REACH then offset = offset.Unit * REACH end
+    shown, shownAt = offset, now
+  end
+  return shown
+end
+
+local function draw()
+  local character, root = parts()
+  local offset = lead()
+  local reach = offset.Magnitude
+  if not (Config.get("dahood.desyncVis") and serverAt and root and (lowered or reach > 0.5)) then
+    if ghost then ghost.model.Parent = nil end
+    return
+  end
+  if ghostFor ~= character or not ghost then buildGhost(character) end
+  if ghost.model.Parent ~= workspace.CurrentCamera then ghost.model.Parent = workspace.CurrentCamera end
+  local color = Config.get("dahood.desyncVisColor")
+  -- (standing, not tumbling: a body spun at random every frame is a blur nobody can read)
+  local at = CFrame.new(serverAt + offset) * root.CFrame.Rotation
+  for part, copy in pairs(ghost.copies) do
+    if part.Parent then
+      copy.CFrame = at * root.CFrame:ToObjectSpace(part.CFrame)
+      copy.Color = color
+    end
+  end
+  if reach > 0.5 then
+    line.Size = Vector3.new(0.12, 0.12, reach)
+    line.CFrame = CFrame.lookAt(serverAt, serverAt + offset) * CFrame.new(0, 0, -reach / 2)
+    line.Color, line.Transparency = color, 0.2
+  else
+    line.Transparency = 1
+  end
+end
+
+local function off()
+  restore()
+  serverAt, falseVel, lowered = nil, nil, false
+  dropGhost()
+end
+
+local started = false
+local function start()
+  if started then return end
+  started = true
+  Config.define("dahood.under", false)
+  Config.define("dahood.underDepth", 9)
+  Config.define("dahood.underTumble", true)
+  Config.define("dahood.velDesync", false)
+  Config.define("dahood.velType", "low")
+  Config.define("dahood.velSpin", false)
+  Config.define("dahood.desyncVis", true)
+  Config.define("dahood.desyncVisColor", Color3.fromRGB(255, 136, 0))
+  B.connect(S.RunService.Heartbeat, function()
+    send()
+    if sentBody then task.defer(again, frame) end
+  end, "dahood.desync.send")
+  B.connect(S.RunService.Stepped, restore, "dahood.desync.restore")
+  pcall(function()
+    S.RunService:BindToRenderStep("EcstasyDesync", Enum.RenderPriority.First.Value, restore)
+    S.RunService:BindToRenderStep("EcstasyDesyncGhost", Enum.RenderPriority.Camera.Value + 1, function() pcall(draw) end)
+  end)
+  B.own(function()
+    pcall(function() S.RunService:UnbindFromRenderStep("EcstasyDesync") end)
+    pcall(function() S.RunService:UnbindFromRenderStep("EcstasyDesyncGhost") end)
+    off()
+  end)
+end
+
+local function player(page)
+  local section = page:section({ title = "Invisible & desync", icon = "ghost", desc = "What the server is told about your own body." })
+  section:toggle({ id = "dahood.under", label = "Underground invisible", desc = "Others see you under the floor. You move and shoot as normal. Pauses while the ragebot has your body.", default = false, autoOpen = true, children = function(sub)
+    sub:slider({ id = "dahood.underDepth", label = "Depth", desc = "How far down. Deeper hides better; past about 15 the server may refuse your shots.", min = 4, max = 30, step = 0.5, default = 9, suffix = " st" })
+    sub:toggle({ id = "dahood.underTumble", label = "Tumble", desc = "Turns the hidden body a new way every frame.", default = true })
+  end })
+  section:toggle({ id = "dahood.velDesync", label = "Velocity desync", desc = "Sends a false speed, so shots led by your speed miss. Works with the ragebot on.", default = false, autoOpen = true, children = function(sub)
+    sub:segmented({ id = "dahood.velType", label = "Type", options = { { "low", "Low" }, { "high", "High" }, { "sky", "Sky" }, { "zero", "Zero" }, { "random", "Random" } }, width = 260 })
+    sub:toggle({ id = "dahood.velSpin", label = "False spin too", desc = "Sends it as your turning speed as well.", default = false })
+  end })
+  section:toggle({ id = "dahood.desyncVis", label = "Visualizer", desc = "A see-through you where shots led by your false speed would go (drawn closer than the real distance).", default = true, children = function(sub)
+    sub:color({ id = "dahood.desyncVisColor", label = "Colour", default = Color3.fromRGB(255, 136, 0) })
+  end })
+end
+DH.parts[#DH.parts + 1] = { id = "desync", start = start, player = player }
+end
 
 --[[
 -- ============================================================================
