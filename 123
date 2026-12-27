@@ -7458,46 +7458,75 @@ local function fbChevron(image)
     mark.TextColor3, mark.TextTransparency = color, transparency
   end)
 end
+local function bell(t) return (math.exp(-3.4 * t * t) - math.exp(-3.4)) / (1 - math.exp(-3.4)) end
 local function fbHalo(image)
-  local LAYERS = 4
-  local layers = {}
-  for index = 1, LAYERS do
+  local layers, built = {}, nil
+  local color, transparency = image.ImageColor3, image.ImageTransparency
+  local function paint()
+    local opacity = math.min(1, (1 - transparency) * 1.25)
+    for _, layer in ipairs(layers) do
+      layer.stroke.Color = color
+      layer.stroke.Transparency = 1 - opacity * layer.weight
+    end
+  end
+  local function ring(inset, thick, round, weight)
     local frame = Instance.new("Frame")
-    frame.BackgroundTransparency = 1
-    frame.BorderSizePixel = 0
+    frame.BackgroundTransparency, frame.BorderSizePixel = 1, 0
+    frame.Position, frame.Size = UDim2.fromOffset(inset, inset), UDim2.new(1, -2 * inset, 1, -2 * inset)
+    local edge = Instance.new("UICorner")
+    edge.CornerRadius = UDim.new(0, round)
+    edge.Parent = frame
     local stroke = Instance.new("UIStroke")
+    stroke.Thickness = thick
     stroke.Parent = frame
     frame.Parent = image
-    layers[index] = { frame = frame, stroke = stroke }
+    layers[#layers + 1] = { frame = frame, stroke = stroke, weight = weight }
   end
-  fbFollow(image, function(color, transparency, scale)
-    local step = math.max(1, scale * 24 / LAYERS)
-    local opacity = 1 - transparency
-    for index, layer in ipairs(layers) do
-      local inset = index * step
-      layer.frame.Position = UDim2.fromOffset(inset, inset)
-      layer.frame.Size = UDim2.new(1, -2 * inset, 1, -2 * inset)
-      layer.stroke.Thickness = step
-      layer.stroke.Color = color
-      layer.stroke.Transparency = 1 - opacity * 0.9 * (index / LAYERS) ^ 2
+  local function build()
+    local reach = math.floor((image:GetAttribute("Reach") or 12) + 0.5)
+    if reach == built then return end
+    built = reach
+    for _, layer in ipairs(layers) do layer.frame:Destroy() end
+    table.clear(layers)
+    local step = math.max(1, math.floor(reach / 12 + 0.5))
+    local count = math.max(3, math.floor(reach / step))
+    for index = 1, count do
+      ring(reach - (index - 1) * step, step, 4 + (index - 1) * step, bell((index - 0.5) / count))
     end
+    for index = 1, 3 do ring(reach + index * step, step, 3, bell((index - 0.5) / 3.2) * 0.45) end
+    paint()
+  end
+  image:GetAttributeChangedSignal("Reach"):Connect(build)
+  fbFollow(image, function(nextColor, nextTransparency)
+    color, transparency = nextColor, nextTransparency
+    paint()
   end)
+  build()
 end
 local function fbSoftLine(image)
   local across = Instance.new("UIGradient")
   across.Rotation = 90
-  across.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) })
+  local points = {}
+  for index = 0, 10 do
+    local at = index / 10
+    points[#points + 1] = NumberSequenceKeypoint.new(at, math.clamp(1 - bell(math.abs(at - 0.5) * 2), 0, 1))
+  end
+  across.Transparency = NumberSequence.new(points)
   across.Parent = image
+  local ends = Instance.new("UICorner")
+  ends.CornerRadius = UDim.new(0.5, 0)
+  ends.Parent = image
   fbSolid(image)
 end
 local function fbDisc(image)
+  local LAYERS = 10
   local discs = {}
-  for index = 1, 3 do
+  for index = 1, LAYERS do
     local disc = Instance.new("Frame")
     disc.BorderSizePixel = 0
     disc.AnchorPoint = Vector2.new(0.5, 0.5)
     disc.Position = UDim2.fromScale(0.5, 0.5)
-    disc.Size = UDim2.fromScale(1 - (index - 1) * 0.3, 1 - (index - 1) * 0.3)
+    disc.Size = UDim2.fromScale(1 - (index - 1) / LAYERS, 1 - (index - 1) / LAYERS)
     local round = Instance.new("UICorner")
     round.CornerRadius = UDim.new(0.5, 0)
     round.Parent = disc
@@ -7505,8 +7534,14 @@ local function fbDisc(image)
     discs[index] = disc
   end
   fbFollow(image, function(color, transparency)
-    local opacity = (1 - transparency) * 0.35
-    for _, disc in ipairs(discs) do disc.BackgroundColor3, disc.BackgroundTransparency = color, 1 - opacity end
+    local peak = math.min(0.95, (1 - transparency) * 1.1)
+    local before = 0
+    for index, disc in ipairs(discs) do
+      local total = peak * bell(1 - (index - 0.5) / LAYERS)
+      local own = math.clamp(1 - (1 - total) / math.max(1 - before, 1e-3), 0, 1)
+      before = total
+      disc.BackgroundColor3, disc.BackgroundTransparency = color, 1 - own
+    end
   end)
 end
 local FALLBACKS = {
@@ -7524,7 +7559,8 @@ local function sprite(parent, name, z)
   local image = Instance.new("ImageLabel")
   image.BackgroundTransparency = 1
   image.BorderSizePixel = 0
-  local id = Assets.image(name)
+  local drawn = name == "esp_glow" or name == "glow" or name == "line_glow"
+  local id = not drawn and Assets.image(name) or nil
   image.Image = id or ""
   if not id and FALLBACKS[name] then FALLBACKS[name](image) end
   image.ZIndex = z or 1
@@ -7662,21 +7698,33 @@ function Object:draw(info, o, on)
   local glow = o.glow and (o.glowAmount or 45) / 100 or 0
   if o.markTarget and info.target then glow = math.max(glow, 0.75) end
 
-  if on.box and glow > 0 then
+  local bracket = o.box ~= "full" and o.box ~= "rounded"
+  if on.box and glow > 0 and not bracket then
     local halo = self:get("halo", function(p)
-      local image = sprite(p, "esp_glow", 1)
-      image.ScaleType = Enum.ScaleType.Slice
-      image.SliceCenter = Rect.new(40, 40, 56, 56)
-      return image
+      return sprite(p, "esp_glow", 1)
     end)
-    local reach = math.clamp(math.min(w, h) * 0.22, 3, 22)
-    local scale = math.max(0.05, math.min(reach / 24, (math.min(w, h) + reach * 2) / 80 * 0.98))
-    if cache.halo.scale ~= scale then halo.SliceScale = scale; cache.halo.scale = scale end
+    local reach = math.floor(math.clamp(math.min(w, h) * 0.2, 4, 18) + 0.5)
+    if cache.halo.reach ~= reach then halo:SetAttribute("Reach", reach); cache.halo.reach = reach end
     halo.ImageColor3 = color
     halo.ImageTransparency = 1 - glow * 0.78 * alpha
     rect(halo, cache.halo, x - reach, y - reach, w + reach * 2, h + reach * 2)
     show(halo, true)
   elseif self.halo then show(self.halo, false) end
+  if on.box and glow > 0 and bracket then
+    local size = math.clamp(math.min(w, h) * 0.28, 5, 26)
+    for index = 1, 4 do
+      local right, low = index == 2 or index == 3, index >= 3
+      local px, py = right and x + w or x, low and y + h or y
+      local dx, dy = right and -1 or 1, low and -1 or 1
+      glowLine(self, "bracketH" .. index, px - dx * 3, py, px + dx * size, py, o.thickness, color, glow * 0.8 * alpha)
+      glowLine(self, "bracketV" .. index, px, py - dy * 3, px, py + dy * size, o.thickness, color, glow * 0.8 * alpha)
+    end
+  else
+    for index = 1, 4 do
+      hideGlow(self, "bracketH" .. index)
+      hideGlow(self, "bracketV" .. index)
+    end
+  end
   local style = o.box
   local whole, corners = on.box and (style == "full" or style == "rounded"), on.box and style ~= "full" and style ~= "rounded"
   if whole then
@@ -20374,25 +20422,12 @@ B.pages[#B.pages + 1] = function()
     local data = page:section({ title = "Configs", icon = "save", desc = "Feature settings save on their own." })
     data:segmented({ label = "Saved", tip = "One config for every game, or one per game.", options = { { "global", "One for all games" }, { "game", "One per game" } }, default = Config.profileMode, width = 232,
       changed = function(mode) if mode ~= Config.profileMode then Config.setMode(mode); Window.toast({ title = "Config scope changed", text = mode == "game" and "This game now has its own settings." or "One config for every game.", icon = "save" }) end end })
-    data:button({ label = "Copy share code", desc = "Everything: settings, colours, font, keys.", text = "Copy", run = function()
-      local code = Config.export()
-      if code and B.clipboard(code) then Window.toast({ title = "Share code copied", text = "Whoever pastes it gets your exact setup.", icon = "clipboard", tone = "ok" })
-      else Window.toast({ title = "Could not copy", text = "This executor has no clipboard access.", icon = "triangle-alert", tone = "warn" }) end
-    end })
-    local importBox
-    importBox = data:input({ label = "Paste share code", tip = "Paste a code to copy someone's setup.", placeholder = "Paste, then Enter", width = 170, changed = function(text)
-      if text == "" then return end
-      local ok, count = Config.import(text)
-      importBox.box.Text = ""
-      Window.toast(ok and { title = "Setup loaded", text = count .. " settings and keys applied.", icon = "circle-check", tone = "ok" }
-        or { title = "Not an Ecstasy code", text = "That text could not be read.", icon = "triangle-alert", tone = "warn" })
-    end })
     data:button({ label = "Reset every feature", desc = "Appearance and keys are kept.", text = "Reset", style = "danger", run = function()
       Config.resetAll(false)
       Window.toast({ title = "Features reset", text = "Everything is back to its default.", icon = "rotate-ccw" })
     end })
 
-    local keptSection = page:section({ title = "Saved configs", icon = "folder", desc = "Kept on this computer, next to the share code. Each holds everything: settings, colours, font, keys." })
+    local keptSection = page:section({ title = "Saved configs", icon = "folder", desc = "Kept on this computer. Each holds everything: settings, colours, font, keys." })
     local kept = { picked = nil, armed = nil, armedName = nil, armedAt = 0, buttons = {} }
     local SAVE = { label = "Save over selected", text = "Save" }
     local DELETE = { label = "Delete selected", text = "Delete" }
@@ -20793,11 +20828,28 @@ function Keys.repaint()
 end
 local function board(frame)
   local holder = UI.frame(frame, { Name = "Board", Size = UDim2.fromOffset(Keys.width, Keys.height), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6) })
-  local legend = UI.text(frame, "", "caption", "sub", { Name = "Legend", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, Keys.height + 18), Size = UDim2.fromOffset(Keys.width, 16),
+  local legend = UI.text(frame, "", "caption", "sub", { Name = "Legend", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, Keys.height + 18), Size = UDim2.new(1, -12, 0, 16),
     AutomaticSize = Enum.AutomaticSize.None, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd })
   local RESTING = "Click a key to give it a feature.  Right-click a key to clear it.  Bound keys light up while their feature is on."
   legend.Text = RESTING
   Keys.legend = legend
+  -- shrink the board to whatever box it was put in (some menu styles are narrower than it is)
+  local shrink = Instance.new("UIScale")
+  shrink.Name = "Fit"
+  shrink.Parent = holder
+  local function fit()
+    if not holder.Parent or holder.AbsoluteSize.X < 1 or frame.AbsoluteSize.X < 1 then return end
+    -- measured against the board itself, so the window's own interface size cancels out
+    local want = math.clamp(frame.AbsoluteSize.X * shrink.Scale / holder.AbsoluteSize.X - 12 / Keys.width, 0.3, 1)
+    if math.abs(want - shrink.Scale) < 0.003 then return end
+    shrink.Scale = want
+    local tall = math.floor(Keys.height * want + 0.5)
+    legend.Position = UDim2.new(0.5, 0, 0, tall + 18)
+    frame.Size = UDim2.new(frame.Size.X.Scale, frame.Size.X.Offset, 0, tall + 46)
+  end
+  frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+  holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+  task.defer(fit)
   readBuiltins()
   for rowIndex, row in ipairs(ROWS) do
     local x = 0
@@ -25556,7 +25608,7 @@ function Section:slider(spec)
   local decimals = spec.decimals or (step < 1 and math.max(0, math.ceil(-math.log10(step))) or 0)
   local curve = spec.curve or 1
   local value = id and Config.define(id, spec.default or min) or (spec.default or min)
-  local line = row(self, 22)
+  local line = row(self, 28)
   findable(self, line, spec.label, spec.desc)
   local label = text(line, lower(spec.label), { Size = UDim2.new(1, 0, 0, 12), TextTruncate = Enum.TextTruncate.AtEnd })
   local minus = text(line, "-", { Position = UDim2.fromOffset(-16, 12), Size = UDim2.fromOffset(10, 12), TextXAlignment = Enum.TextXAlignment.Center })
@@ -40478,6 +40530,30 @@ local function start()
   end
   local found = {}
   local function nearer(a, b) return a.away < b.away end
+  -- what is on the map, read here so the marks do not need the cash farm
+  local downAt = setmetatable({}, { __mode = "k" })
+  local function cashiers()
+    local out = {}
+    local folder = workspace:FindFirstChild("Cashiers")
+    for _, model in ipairs(folder and folder:GetChildren() or {}) do
+      local humanoid, head = model:FindFirstChildOfClass("Humanoid"), model:FindFirstChild("Head")
+      if humanoid and head and head:IsA("BasePart") then
+        local whole = humanoid.Health > 0
+        if whole then downAt[model] = nil elseif not downAt[model] then downAt[model] = os.clock() end
+        out[#out + 1] = { model = model, head = head, whole = whole }
+      end
+    end
+    return out
+  end
+  local function drops()
+    local ignored = workspace:FindFirstChild("Ignored")
+    local folder = ignored and ignored:FindFirstChild("Drop")
+    local out = {}
+    for _, item in ipairs(folder and folder:GetChildren() or {}) do
+      if item.Name == "MoneyDrop" and item:IsA("BasePart") then out[#out + 1] = item end
+    end
+    return out
+  end
   local function step()
     used = 0
     local camera = workspace.CurrentCamera
@@ -40485,14 +40561,14 @@ local function start()
       local from = camera.CFrame.Position
       local now = os.clock()
       table.clear(found)
-      if O.espCashiers and DH.farm and DH.farm.cashiers then
-        for _, cashier in ipairs(DH.farm.cashiers()) do
+      if O.espCashiers then
+        for _, cashier in ipairs(cashiers()) do
           local away = (cashier.head.Position - from).Magnitude
           if away <= O.espWorldRange then found[#found + 1] = { at = cashier.head.Position, away = away, cashier = cashier } end
         end
       end
-      if O.espDrops and DH.farm and DH.farm.drops then
-        for _, drop in ipairs(DH.farm.drops()) do
+      if O.espDrops then
+        for _, drop in ipairs(drops()) do
           local away = (drop.Position - from).Magnitude
           if away <= O.espWorldRange then found[#found + 1] = { at = drop.Position, away = away, drop = drop } end
         end
@@ -40508,7 +40584,9 @@ local function start()
             if thing.cashier.whole then
               text, color, alpha = string.format("ATM  %s st", util.studs(thing.away)), O.espCashierColor, 0.05
             else
-              local left = DH.farm.left and DH.farm.left(thing.cashier.model, now)
+              -- 240 s after it broke it is whole again (counted from when it was first seen broken)
+              local since = downAt[thing.cashier.model]
+              local left = since and math.max(0, since + 240 - now)
               text, color, alpha = left and string.format("ATM  back in %d s", math.ceil(left)) or "ATM  broken", O.espCashierColor, 0.55
             end
           else
