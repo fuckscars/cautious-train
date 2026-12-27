@@ -2230,7 +2230,7 @@ local function flush()
     if not isolatedId(id) then
       local bucket = isApp(id) and app or profile
       local key = isApp(id) and id or slotOf(id)
-      if values[id] == nil or isDefault(id) then bucket[key] = nil else bucket[key] = encode(values[id]) end
+      if values[id] == nil then bucket[key] = nil else bucket[key] = encode(values[id]) end
       if isApp(id) then appTouched = true else profileTouched = true end
     end
   end
@@ -2517,8 +2517,10 @@ local PLACE = { ["app.window.x"] = true, ["app.window.y"] = true, ["app.unnamed.
 function Config.unshared(id) PLACE[id] = true end
 function Config.export()
   local out, keys = {}, {}
+  -- full snapshot: every defined setting, including defaults and "off".
+  -- (old behaviour skipped defaults for non-bools, so autoload fell back to SHIPPED and turned things back on)
   for id, value in pairs(values) do
-    if not PLACE[id] and defaults[id] ~= nil and (type(value) == "boolean" or not isDefault(id)) then out[id] = encode(value) end
+    if not PLACE[id] and defaults[id] ~= nil then out[id] = encode(value) end
   end
   -- settings of parts of the hub that have not loaded in this game
   for id, raw in pairs(stored.profile) do
@@ -4336,12 +4338,19 @@ function kit.corner(frame, radius) return UI.corner(frame, radius or kit.radius)
 function kit.menu(anchor, items) return UI.menu(anchor, items, { align = "right" }) end
 Window.kits = { ecstasy = kit }
 function Window.kit(frame)
+  -- prefer the active menu look so custom panels (skins, music, etc.) get the right letters
+  local look = Window.look and Window.look()
+  if type(look) == "string" and Window.kits[look] then return Window.kits[look] end
   for name, other in pairs(Window.kits) do
     if name ~= "ecstasy" and other.owns and frame and other.owns(frame) then return other end
   end
   return kit
 end
-function Window.activeKit() return Window.kits[Window.look()] or kit end
+function Window.activeKit()
+  local look = Window.look and Window.look()
+  if type(look) == "string" and Window.kits[look] then return Window.kits[look] end
+  return kit
+end
 
 -- ---- command palette ----
 local palette
@@ -22953,8 +22962,10 @@ end
 function kit.clear(instance) instance.BackgroundTransparency = 1 end
 function kit.font(bold) if not FONT then pickFont() end return bold and BOLD or FONT end
 function kit.text(parent, value, props, bold, size)
-  local all = { TextSize = size or 12, TextTruncate = Enum.TextTruncate.AtEnd }
+  local base = size or 12
+  local all = { TextSize = sizeOf(base), TextTruncate = Enum.TextTruncate.AtEnd }
   if props then for key, v in pairs(props) do all[key] = v end end
+  all.TextSize = sizeOf(all.TextSize or base)
   return text(parent, value, all, bold)
 end
 function kit.entry(parent, size) return entryBox(parent, size or 12) end
@@ -25777,6 +25788,7 @@ local function letters(item, base, bold)
 end
 local function refont()
   pickFont()
+  syncKitSize()
   for item, base in pairs(typed) do
     if item.Parent then
       item.FontFace = bolded[item] and BOLD or FONT
@@ -27106,6 +27118,7 @@ end
 local KIT_ROLES = { card = C.panel, field = C.field, hover = C.fieldHi, line = C.black, back = C.inline, text = C.text, dim = C.dim, faint = C.faint,
   onAccent = Color3.new(1, 1, 1), good = rgb(82, 214, 160), bad = rgb(255, 101, 119) }
 local kit = { look = "vaderpaste", radius = 0, small = 0, size = 12 }
+local function syncKitSize() kit.size = sizeOf(12) end
 function kit.owns(frame) return V.gui ~= nil and frame:IsDescendantOf(V.gui) end
 function kit.color(role)
   if role == "accent" then return accent(), 0 end
@@ -29756,7 +29769,7 @@ local function start(hub)
     cycle = false, cycleEvery = 3, cycleKinds = { "swarm", "orbit", "above" }, facing = "random", yawSpeed = 3, yawOffset = 0,
     hudTargets = true, desync = false, unsync = false, preset = "crowd", smartReload = true, walls = true, noclip = true, bunker = true, flakOpen = true, exposeMax = 0,
     markBy = "either", markRadius = 90, camGlide = 0, camStill = 0, shopSafe = 0,
-    selfGlow = true, selfGlowColor = Color3.fromRGB(255, 255, 255), selfGlowFill = 25,
+    selfGlow = true, selfGlowColor = Color3.fromRGB(255, 255, 255), selfGlowFill = 25, brandColor = Color3.fromRGB(180, 140, 255), brandEffect = "none",
     never = false, skyHold = 0.2, skySize = 95, skyUp = 300, skyDrift = 0, swarmHold = SWARM_HOLD, swarmShake = SWARM_SHAKE, cycloneSpeed = 5,
     strafeTop = STRAFE_FAST, pathSpeeds = false, learn = true, orbitX = 1, spiralX = 1, helixX = 1, figure8X = 1, waveX = 1, armorSafe = false, oneTap = false,
     snipe = true, press = true,
@@ -29881,7 +29894,7 @@ local function start(hub)
       BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45 })
     UI.frame(row, { Name = "Bar", Size = UDim2.new(0, 3, 1, 0), BackgroundTransparency = 0, Theme = { BackgroundColor3 = "accent" } })
     local label = UI.new("TextLabel", { Name = "Text", BackgroundTransparency = 1, Position = UDim2.fromOffset(11, 0), Size = UDim2.fromOffset(0, 20),
-      AutomaticSize = Enum.AutomaticSize.X, FontFace = B.F.mono500, TextSize = 12, Text = text .. "   ", TextColor3 = Color3.new(1, 1, 1),
+      AutomaticSize = Enum.AutomaticSize.X, FontFace = (B.Vaderpaste and B.Vaderpaste.font and (function() local ok, f = pcall(B.Vaderpaste.font); return ok and f or B.F.mono500 end)()) or B.F.mono500, TextSize = math.max(8, math.floor(12 * ((Config.get("app.vader.textSize") or 100) / 100) + 0.5)), Text = text .. "   ", TextColor3 = Color3.new(1, 1, 1),
       TextXAlignment = Enum.TextXAlignment.Left, Parent = row })
     local rows = feedFrame:GetChildren()
     local count = 0
@@ -35499,13 +35512,122 @@ local function start(hub)
     light.FillTransparency = 1 - math.clamp((O.selfGlowFill or 25) / 100, 0, 1) * shown
     light.OutlineTransparency = 1 - 0.8 * shown
   end, "dahood.selfglow")
+  -- HUD letters follow Vaderpaste (Settings → Vaderpaste font). On `side` so start() stays under 200 locals.
+  side.hudFace = function()
+    if B.Vaderpaste and B.Vaderpaste.font then
+      local ok, face = pcall(B.Vaderpaste.font)
+      if ok and typeof(face) == "Font" then return face end
+    end
+    return B.F.mono500
+  end
+  side.hudSize = function(base)
+    return math.max(8, math.floor((base or 13) * ((Config.get("app.vader.textSize") or 100) / 100) + 0.5))
+  end
+  side.paintHudFont = function()
+    local face = side.hudFace()
+    -- same size as ecstasy.rip logo
+    local size = side.hudSize(12)
+    if statusLabel then
+      statusLabel.FontFace, statusLabel.TextSize = face, size
+      statusLabel.TextStrokeTransparency = 0.35
+    end
+    if side.hud then
+      side.hud.FontFace, side.hud.TextSize = face, size
+      side.hud.TextStrokeTransparency = 0.4
+    end
+    if feedFrame then
+      for _, child in ipairs(feedFrame:GetChildren()) do
+        if child:IsA("TextLabel") then child.FontFace, child.TextSize = face, side.hudSize(12) end
+      end
+    end
+    local brand = gui:FindFirstChild("Brand")
+    if brand then
+      for _, child in ipairs(brand:GetDescendants()) do
+        if child:IsA("TextLabel") then child.FontFace, child.TextSize = face, side.hudSize(12) end
+      end
+    end
+  end
   statusLabel = UI.new("TextLabel", { Name = "Status", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 58, 0.5, 26),
-    Size = UDim2.fromOffset(520, 18), FontFace = B.F.mono500, TextSize = 13, Text = "", TextColor3 = Color3.new(1, 1, 1), TextStrokeColor3 = Color3.new(0, 0, 0),
+    Size = UDim2.fromOffset(520, 18), FontFace = side.hudFace(), TextSize = side.hudSize(12), Text = "", TextColor3 = Color3.new(1, 1, 1), TextStrokeColor3 = Color3.new(0, 0, 0),
     TextStrokeTransparency = 0.35, TextXAlignment = Enum.TextXAlignment.Left, Visible = false, Parent = gui })
+  -- cursor brand lives in its own function so it does not burn locals in start() (Luau 200 limit)
+  ;(function(parent)
+    local root = UI.frame(parent, { Name = "Brand", Size = UDim2.fromOffset(130, 36), BackgroundTransparency = 1 })
+    root.Visible = false
+    local function makeText(z)
+      return UI.new("TextLabel", { Name = "Text", BackgroundTransparency = 1, Size = UDim2.fromOffset(120, 14), FontFace = side.hudFace(), TextSize = side.hudSize(12),
+        Text = "ecstasy.rip", TextColor3 = Color3.fromRGB(180, 140, 255), TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0.35,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = z or 2, Parent = root })
+    end
+    local main = makeText(3)
+    local melts, snow, phase = {}, {}, 0
+    for index = 1, 5 do
+      local layer = makeText(2)
+      layer.Visible = false
+      melts[index] = layer
+    end
+    for index = 1, 14 do
+      local flake = UI.new("Frame", { Name = "Snow", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.15, BorderSizePixel = 0,
+        Size = UDim2.fromOffset(2, 2), Visible = false, ZIndex = 4, Parent = root })
+      UI.corner(flake, 1)
+      snow[index] = { gui = flake, x = math.random() * 110, y = math.random() * 28, speed = 12 + math.random() * 22, drift = (math.random() - 0.5) * 18 }
+    end
+    B.connect(RunService.RenderStepped, function(dt)
+      local show = O.hudStatus == true and moving()
+      if root.Visible ~= show then root.Visible = show end
+      if not show then return end
+      local mouse = UIS:GetMouseLocation() - S.GuiService:GetGuiInset()
+      root.Position = UDim2.fromOffset(math.floor(mouse.X + 16), math.floor(mouse.Y + 18))
+      phase += dt
+      local effect = O.brandEffect or "none"
+      local color = typeof(O.brandColor) == "Color3" and O.brandColor or Color3.fromRGB(180, 140, 255)
+      if effect == "rainbow" then
+        color = Color3.fromHSV((phase * 0.35) % 1, 0.55, 1)
+      elseif effect == "pulse" then
+        main.TextTransparency = 1 - (0.55 + 0.45 * (0.5 + 0.5 * math.sin(phase * 3.2)))
+      else
+        main.TextTransparency = 0.08
+      end
+      main.TextColor3 = color
+      if effect == "glow" then
+        main.TextStrokeTransparency = 0.15 + 0.35 * (0.5 + 0.5 * math.sin(phase * 2.4))
+        main.TextStrokeColor3 = color
+      else
+        main.TextStrokeTransparency = 0.35
+        main.TextStrokeColor3 = Color3.new(0, 0, 0)
+      end
+      local meltOn = effect == "melt"
+      for index, layer in ipairs(melts) do
+        layer.Visible = meltOn
+        if meltOn then
+          local drip = (phase * (0.9 + index * 0.18) + index * 0.35) % 1
+          layer.TextColor3 = color
+          layer.TextTransparency = 0.35 + 0.55 * drip
+          layer.Position = UDim2.fromOffset(math.sin(phase * 2 + index) * (0.6 + index * 0.25), 2 + drip * (6 + index * 2.2))
+        end
+      end
+      local snowOn = effect == "snow"
+      for _, flake in ipairs(snow) do
+        flake.gui.Visible = snowOn
+        if snowOn then
+          flake.y += flake.speed * dt
+          flake.x += flake.drift * dt
+          if flake.y > 32 then
+            flake.y, flake.x = -2, math.random() * 110
+            flake.speed = 12 + math.random() * 22
+            flake.drift = (math.random() - 0.5) * 18
+          end
+          flake.gui.Position = UDim2.fromOffset(math.floor(flake.x), math.floor(flake.y))
+          flake.gui.BackgroundColor3 = color:Lerp(Color3.new(1, 1, 1), 0.65)
+        end
+      end
+    end, "dahood.brand")
+  end)(gui)
+
   feedFrame = UI.frame(gui, { Name = "Feed", Position = UDim2.fromOffset(0, 128), Size = UDim2.fromOffset(420, 0), AutomaticSize = Enum.AutomaticSize.Y })
   UI.list(feedFrame, "y", 3)
   side.hud = UI.new("TextLabel", { Name = "Targets", BackgroundTransparency = 1, Position = UDim2.new(0.5, 58, 0.5, 38), Size = UDim2.fromOffset(560, 84),
-    FontFace = B.F.mono400, TextSize = 12, Text = "", TextColor3 = Color3.fromRGB(225, 225, 225), TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0.4,
+    FontFace = side.hudFace(), TextSize = side.hudSize(12), Text = "", TextColor3 = Color3.fromRGB(225, 225, 225), TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0.4,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Visible = false, Parent = gui })
   side.serverBox = Instance.new("Part")
   side.serverBox.Name = "Server"
@@ -35574,6 +35696,12 @@ local function start(hub)
   end)
   Config.on("dahood.stance", function() visit = nil end)
   Config.on("dahood.hudStatus", function() if statusLabel then statusLabel.Visible = DH.status ~= nil and O.hudStatus and moving() end end)
+  side.paintHudFont()
+  if B.Vaderpaste and B.Vaderpaste.fontChanged then
+    B.Vaderpaste.fontChanged:connect(side.paintHudFont)
+  end
+  Config.on("app.vader.font", side.paintHudFont)
+  Config.on("app.vader.textSize", side.paintHudFont)
   Config.on("dahood.hudFeed", function(on) if feedFrame then feedFrame.Visible = on end end, true)
   for _, id in ipairs({ "dahood.tint", "dahood.tintColor" }) do Config.on(id, function() task.defer(paintTint) end) end
   B.connect(RunService.Heartbeat, place, "dahood.place")
@@ -36742,7 +36870,11 @@ local function displayPage(hub)
       options = { { "auto", "Auto" }, { "target", "Target" }, { "home", "Yourself" } }, default = "auto", width = 210 })
     view:slider({ id = "dahood.camGlide", label = "Glide", desc = "0: locked on them at any speed. Up: softer.", min = 0, max = 100, step = 5, default = 0, suffix = "%" })
     view:slider({ id = "dahood.camStill", label = "Still zone", desc = "The view holds still while the target moves inside this. 0: always on them.", min = 0, max = 300, step = 5, default = 0, suffix = " st" })
-    view:toggle({ id = "dahood.hudStatus", label = "Status line", desc = "What it is doing, mid screen.", default = true })
+    view:toggle({ id = "dahood.hudStatus", label = "Status line", desc = "What it is doing, mid screen. ecstasy.rip rides the cursor.", default = true, children = function(sub)
+      sub:color({ id = "dahood.brandColor", label = "ecstasy.rip colour", tip = "Colour of the logo by the cursor.", default = Color3.fromRGB(180, 140, 255) })
+      sub:dropdown({ id = "dahood.brandEffect", label = "Logo effect", tip = "How the logo moves — melt, snow, and the rest.",
+        options = { { "none", "None" }, { "melt", "Melt" }, { "snow", "Snow" }, { "rainbow", "Rainbow" }, { "pulse", "Pulse" }, { "glow", "Glow" } } })
+    end })
     view:toggle({ id = "dahood.hudFeed", label = "Kill feed", desc = "Each kill, top left.", default = true })
     view:toggle({ id = "dahood.hudHits", label = "Hits in the feed", desc = "A line for every hit.", default = true })
     view:toggle({ id = "dahood.hudTargets", label = "Target list", desc = "Who it is on and who is next, under the status.", default = true })
@@ -36902,6 +37034,8 @@ local function start()
   Config.on("dahood.apex", function(on)
     A.on = on == true
     if not A.on then A.mode, A.show, A.eat, A.mk, A.fake = "idle", nil, nil, nil, nil end
+    -- only one of Offensive / Defensive at a time
+    if A.on and Config.get("dahood.mirror") then Config.set("dahood.mirror", false) end
   end)
   Config.on("dahood.apexShield", function(value) A.shieldTrap = trapMode(value) end)
 
@@ -38028,8 +38162,8 @@ local function start()
 end
 
 local function ragebot(page)
-  local section = page:section({ title = "Apex", icon = "zap", desc = "Duel engine against a bot that runs this hub." })
-  section:toggle({ id = "dahood.apex", label = "Apex", desc = "Its own moves, read and used against it.", default = false })
+  local section = page:section({ title = "Offensive mode", icon = "zap", desc = "Duel engine against a bot that runs this hub. Cannot run with Defensive mode." })
+  section:toggle({ id = "dahood.apex", label = "Offensive mode", desc = "Its own moves, read and used against it. Turns Defensive mode off.", default = false })
   section:segmented({ id = "dahood.apexShield", label = "Shield trap", desc = "Resets you so it comes to your spawn shield.",
     options = { { "off", "Off" }, { "turtle", "If it hides" }, { "always", "Always" } }, default = "turtle", width = 230 })
   local line = section:note({ icon = "activity", text = "" })
@@ -41843,18 +41977,16 @@ local function start()
 
     local lastGunLook = 0
     local function gunLook()
-      -- The skin changer can rebuild/update the cosmetic model. Reconcile at a
-      -- modest rate instead of rewriting every part on every rendered frame.
+      -- Gun material overrides the skin changer: strip textures / SurfaceAppearance and force
+      -- Material+Color on the visible skin mesh (EcstasySkin) and any other gun parts.
       local now = os.clock()
-      if now - lastGunLook < (1 / 60) then return end
+      if now - lastGunLook < (1 / 90) then return end
       lastGunLook = now
       local character = LP.Character
       local tool
       if O.gunLook and character then
-        -- The skin changer uses the Tool's Default part and may add an EcstasySkin clone.
-        -- Select that weapon specifically instead of an unrelated equipped Tool.
         for _, child in ipairs(character:GetChildren()) do
-          if child:IsA("Tool") and child:FindFirstChild("Default") then
+          if child:IsA("Tool") and (child:FindFirstChild("Default") or child:FindFirstChild("Handle")) then
             tool = child
             break
           end
@@ -41867,62 +41999,99 @@ local function start()
       end
 
       local material = LOOKS[O.gunLookMaterial] or Enum.Material.ForceField
-      for _, part in ipairs(tool:GetDescendants()) do
-        if part:IsA("BasePart") and part.Transparency < 1 then
-          if not worn[part] then
-            local was = { material = part.Material, color = part.Color, overlays = {} }
-            if part:IsA("MeshPart") then was.meshTexture = part.TextureID end
-            local special = part:FindFirstChildOfClass("SpecialMesh")
-            if special then
-              was.specialMesh, was.specialTexture = special, special.TextureId
-            end
-            -- Textures and SurfaceAppearance can completely cover Material on skinned meshes.
-            -- Temporarily hide them so the selected gun material is actually visible.
-            for _, overlay in ipairs(part:GetDescendants()) do
-              if overlay:IsA("SurfaceAppearance") then
-                was.overlays[#was.overlays + 1] = { object = overlay, parent = overlay.Parent }
-                overlay.Parent = nil
-              elseif overlay:IsA("Decal") or overlay:IsA("Texture") then
-                was.overlays[#was.overlays + 1] = {
-                  object = overlay, parent = overlay.Parent, transparency = overlay.Transparency
-                }
-                overlay.Transparency = 1
-              end
-            end
-            was.connections = {}
-            worn[part] = was
-            -- The skin changer can update a weapon part's color after the
-            -- material override has been applied. Re-assert the chosen color
-            -- on the property change itself instead of waiting for the next
-            -- RenderStepped reconciliation (which is visibly delayed).
-            local function holdAppearance()
-              if O.gunLook and activeTool == tool and part.Parent and part:IsDescendantOf(tool) then
-                pcall(function()
-                  if part.Material ~= material then part.Material = material end
-                  if part.Color ~= O.gunLookColor then part.Color = O.gunLookColor end
-                end)
-              end
-            end
-            was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("Color"):Connect(holdAppearance)
-            was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("Material"):Connect(holdAppearance)
+      local color = typeof(O.gunLookColor) == "Color3" and O.gunLookColor or Color3.fromRGB(150, 110, 255)
+
+      local function stripOverlays(part, was)
+        for _, overlay in ipairs(part:GetDescendants()) do
+          if overlay:IsA("SurfaceAppearance") then
+            was.overlays[#was.overlays + 1] = { object = overlay, parent = overlay.Parent }
+            overlay.Parent = nil
+          elseif overlay:IsA("Decal") or overlay:IsA("Texture") then
+            was.overlays[#was.overlays + 1] = {
+              object = overlay, parent = overlay.Parent, transparency = overlay.Transparency
+            }
+            overlay.Transparency = 1
           end
-          pcall(function()
-            if part:IsA("MeshPart") and part.TextureID ~= "" then part.TextureID = "" end
-            local special = part:FindFirstChildOfClass("SpecialMesh")
-            if special and special.TextureId ~= "" then special.TextureId = "" end
-            if part.Material ~= material then part.Material = material end
-            if part.Color ~= O.gunLookColor then part.Color = O.gunLookColor end
-          end)
         end
       end
 
-      for part in pairs(worn) do
+      local function paint(part)
+        if not part:IsA("BasePart") then return end
+        -- Default is hidden under EcstasySkin (transparency 1). Still paint the skin model and any visible mesh.
+        local underSkin = part:FindFirstAncestor("EcstasySkin") ~= nil or part.Name == "EcstasySkin"
+        if not underSkin and part.Transparency >= 1 and part.Name ~= "Default" then return end
+        if not underSkin and part.Transparency >= 1 then return end
+
+        if not worn[part] then
+          local was = { material = part.Material, color = part.Color, overlays = {}, connections = {} }
+          if part:IsA("MeshPart") then was.meshTexture = part.TextureID end
+          local special = part:FindFirstChildOfClass("SpecialMesh")
+          if special then was.specialMesh, was.specialTexture = special, special.TextureId end
+          stripOverlays(part, was)
+          worn[part] = was
+          local function holdAppearance()
+            if not (O.gunLook and activeTool == tool and part.Parent and part:IsDescendantOf(tool)) then return end
+            pcall(function()
+              if part:IsA("MeshPart") and part.TextureID ~= "" then part.TextureID = "" end
+              local mesh = part:FindFirstChildOfClass("SpecialMesh")
+              if mesh and mesh.TextureId ~= "" then mesh.TextureId = "" end
+              if part.Material ~= material then part.Material = material end
+              if part.Color ~= color then part.Color = color end
+            end)
+          end
+          was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("Color"):Connect(holdAppearance)
+          was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("Material"):Connect(holdAppearance)
+          if part:IsA("MeshPart") then
+            was.connections[#was.connections + 1] = part:GetPropertyChangedSignal("TextureID"):Connect(holdAppearance)
+          end
+          was.connections[#was.connections + 1] = part.DescendantAdded:Connect(function(child)
+            if not (O.gunLook and activeTool == tool) then return end
+            if child:IsA("SurfaceAppearance") then
+              worn[part].overlays[#worn[part].overlays + 1] = { object = child, parent = child.Parent }
+              child.Parent = nil
+            elseif child:IsA("Decal") or child:IsA("Texture") then
+              worn[part].overlays[#worn[part].overlays + 1] = { object = child, parent = child.Parent, transparency = child.Transparency }
+              child.Transparency = 1
+            end
+          end)
+        end
+        pcall(function()
+          if part:IsA("MeshPart") and part.TextureID ~= "" then part.TextureID = "" end
+          local special = part:FindFirstChildOfClass("SpecialMesh")
+          if special and special.TextureId ~= "" then special.TextureId = "" end
+          -- catch SurfaceAppearance the skin re-adds onto an already-tracked part
+          for _, overlay in ipairs(part:GetDescendants()) do
+            if overlay:IsA("SurfaceAppearance") and overlay.Parent then
+              local was = worn[part]
+              was.overlays[#was.overlays + 1] = { object = overlay, parent = overlay.Parent }
+              overlay.Parent = nil
+            end
+          end
+          if part.Material ~= material then part.Material = material end
+          if part.Color ~= color then part.Color = color end
+        end)
+      end
+
+      for _, part in ipairs(tool:GetDescendants()) do paint(part) end
+
+      for part, was in pairs(worn) do
         if not part.Parent or not part:IsDescendantOf(tool) then
+          for _, connection in ipairs(was.connections or {}) do pcall(function() connection:Disconnect() end) end
           worn[part] = nil
         end
       end
     end
     B.onUnload:connect(unwear)
+    -- when a skin is applied/rebuilt, re-run gun material so neon etc. still wins
+    task.defer(function()
+      if DH.skins and DH.skins.changed then
+        DH.skins.changed:connect(function()
+          lastGunLook = 0
+          unwear()
+          gunLook()
+        end)
+      end
+    end)
 
     local lastSlow, lastArmorScan = 0, 0
     B.connect(S.RunService.RenderStepped, function()
@@ -43681,7 +43850,11 @@ local function start()
   local RunService = S.RunService
   Config.define("dahood.mirror", false)
   M.on = Config.get("dahood.mirror") == true
-  Config.on("dahood.mirror", function(on) M.on = on == true end)
+  Config.on("dahood.mirror", function(on)
+    M.on = on == true
+    -- only one of Offensive / Defensive at a time
+    if M.on and Config.get("dahood.apex") then Config.set("dahood.apex", false) end
+  end)
 
   local rays, overlap, ignoring
   local function ignore(target)
@@ -44214,8 +44387,8 @@ local function start()
 end
 
 local function ragebot(page)
-  local section = page:section({ title = "Mirror", icon = "copy", desc = "Traps for a bot that runs this hub: its rush, its decoys, your shield." })
-  section:toggle({ id = "dahood.mirror", label = "Beat mirror bots", desc = "Its own moves, used against it. Double-Barrel and Rifle.", default = false })
+  local section = page:section({ title = "Defensive mode", icon = "copy", desc = "Traps for a bot that runs this hub: its rush, its decoys, your shield. Cannot run with Offensive mode." })
+  section:toggle({ id = "dahood.mirror", label = "Defensive mode", desc = "Its own moves, used against it. Double-Barrel and Rifle. Turns Offensive mode off.", default = false })
   local line = section:note({ icon = "activity", text = "" })
   B.Motion.every(function()
     if not (line.frame.Parent and Window.anyOpen()) then return end
@@ -45280,6 +45453,16 @@ local function start()
     local state = { skin = want, sounds = sounds, undo = dress(base, entry, tool), attr = handle and was or false, links = {} }
     skins.applied[tool] = state
     if handle then handle:SetAttribute("SkinName", want) end
+    if Config.get("dahood.gunLook") and state.undo and state.undo.clone then
+      for _, part in ipairs(state.undo.clone:GetDescendants()) do
+        if part:IsA("MeshPart") then pcall(function() part.TextureID = "" end) end
+        if part:IsA("BasePart") then
+          local mesh = part:FindFirstChildOfClass("SpecialMesh")
+          if mesh then pcall(function() mesh.TextureId = "" end) end
+        end
+        if part:IsA("SurfaceAppearance") then pcall(function() part.Parent = nil end) end
+      end
+    end
     local own = sounds and skins.sounds(tool.Name, want) or {}
     state.own = own
     local shotSound = handle and handle:FindFirstChild("ShootSound")
@@ -45309,12 +45492,23 @@ local function start()
     local function hold()
       if skins.applied[tool] ~= state or not base.Parent then return end
       local undo = state.undo
-      if undo.want and base:IsA("MeshPart") and base.TextureID ~= undo.want then base.TextureID = undo.want end
+      local gunLookOn = Config.get("dahood.gunLook") == true
+      -- Gun material owns the look: do not push skin textures back onto the mesh.
+      if not gunLookOn and undo.want and base:IsA("MeshPart") and base.TextureID ~= undo.want then base.TextureID = undo.want end
       if undo.clone and base.Transparency ~= 1 then base.Transparency = 1 end
       if undo.clone and not undo.clone.Parent then
         local fresh = dress(base, entry, tool)
         fresh.alpha, fresh.texture = undo.alpha, undo.texture
         state.undo = fresh
+        if gunLookOn and fresh.clone then
+          for _, part in ipairs(fresh.clone:GetDescendants()) do
+            if part:IsA("MeshPart") then pcall(function() part.TextureID = "" end) end
+            local mesh = part:IsA("BasePart") and part:FindFirstChildOfClass("SpecialMesh")
+            if mesh then pcall(function() mesh.TextureId = "" end) end
+            if part:IsA("SurfaceAppearance") then pcall(function() part.Parent = nil end) end
+          end
+        end
+        skins.changed:fire()
       end
       if handle and handle.Parent and handle:GetAttribute("SkinName") ~= want then handle:SetAttribute("SkinName", want) end
       if state.shotSound and state.shotSound.Parent and own.shot and state.shotSound.SoundId ~= own.shot then state.shotSound.SoundId = own.shot end
@@ -45377,7 +45571,7 @@ local function hitbox(parent, props)
   return b
 end
 local function preview(holder)
-  local kit = Window.kit(holder)
+  local kit = Window.activeKit()
   local square = (kit.look == "unnamed" or (kit.look == "vaderpaste" or kit.look == "atlanta"))
   local stage = frame(holder, { Name = "Stage", Size = UDim2.new(1, 0, 1, -6), ClipsDescendants = true })
   kit.fill(stage, "field")
@@ -45464,7 +45658,7 @@ local function preview(holder)
   end, nil, "dahood.skins.preview")
 end
 local function picker(holder)
-  local kit = Window.kit(holder)
+  local kit = Window.activeKit()
   local square = (kit.look == "unnamed" or (kit.look == "vaderpaste" or kit.look == "atlanta"))
   local field = frame(holder, { Name = "Search", Size = UDim2.new(1, -96, 0, 30) })
   kit.fill(field, "field")
