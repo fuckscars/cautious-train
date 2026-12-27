@@ -2258,10 +2258,28 @@ function Config.flush() if pending or next(dirty) or next(dirtyBinds) then B.try
 function Config.touch(id) dirty[id] = true; save() end
 B.onUnload:connect(function() Config.flush() end)
 
+-- these used to be on by themselves. Now every execute starts with them off; a config turns them on.
+local START_OFF = {}
+for _, id in ipairs({ "esp.enabled", "move.fly", "move.noVoid", "move.voidRescue", "world.noFog", "world.antiAfk", "dahood.unknock",
+  "dahood.skinsOn", "dahood.chatCmds", "dahood.chatControl", "dahood.oneTap", "dahood.armorSafe", "dahood.never" }) do START_OFF[id] = true end
+-- lists you built up (not switches): they carry over between runs
+local KEPT = {}
+for _, id in ipairs({ "players.friends", "players.targets", "players.hidden", "dahood.crewTarget", "dahood.crewWhite",
+  "dahood.chatControllers", "dahood.standOwners", "dahood.protectList", "dahood.skins", "dahood.emotes" }) do KEPT[id] = true end
+-- a config saved before this update did not write switches that were on by default: they were on
+local function upgrade(data)
+  if data.v or not data.full then return data end
+  for id in pairs(START_OFF) do
+    if data.values[id] == nil then data.values[id] = true end
+  end
+  return data
+end
+
 function Config.define(id, default)
   if defaults[id] ~= nil then return values[id] end
   local ships = decode(shippedValues[id])
   if ships ~= nil and sameType(ships, default) then default = ships end
+  if START_OFF[id] then default = false end
   defaults[id] = default
   local bucket = isApp(id) and stored.app or stored.profile
   local key = isApp(id) and id or slotOf(id)
@@ -2367,7 +2385,12 @@ function Config.init()
     -- keep what the last run had, for "Load last session"
     local last = readProfile(Config.profile)
     if not fs.exists(profilePath(Config.profile)) then last = readProfile(per == "" and "default" or ("game" .. per)) end
-    if next(last) then fs.writeJson(profilePath("previous" .. per), { values = last }) end
+    -- a run where nothing was set up (only the carried lists) must not replace the last real session
+    local used = false
+    for key in pairs(last) do
+      if not (KEPT[key] or KEPT[string.match(key, ":(.+)$") or ""]) then used = true; break end
+    end
+    if used then fs.writeJson(profilePath("previous" .. per), { values = last }) end
     local start = {}
     local name = Config.autoload()
     if name then
@@ -2376,11 +2399,15 @@ function Config.init()
       local ok, read = false, nil
       if code then ok, read = pcall(function() return S.HttpService:JSONDecode(Config.fromBase64(code)) end) end
       if ok and type(read) == "table" and type(read.values) == "table" then
+        upgrade(read)
         for id, value in pairs(read.values) do
           if isApp(id) then stored.app[id] = value else start[id] = value end
         end
         if type(read.binds) == "table" then storedBinds = read.binds end
       end
+    end
+    for key, value in pairs(last) do
+      if start[key] == nil and (KEPT[key] or KEPT[string.match(key, ":(.+)$") or ""]) then start[key] = value end
     end
     stored.profile = start
     fs.writeJson(profilePath(Config.profile), { values = start, game = game.GameId, saved = os.time() })
@@ -2491,12 +2518,16 @@ function Config.unshared(id) PLACE[id] = true end
 function Config.export()
   local out, keys = {}, {}
   for id, value in pairs(values) do
-    if not PLACE[id] and defaults[id] ~= nil and not isDefault(id) then out[id] = encode(value) end
+    if not PLACE[id] and defaults[id] ~= nil and (type(value) == "boolean" or not isDefault(id)) then out[id] = encode(value) end
+  end
+  -- settings of parts of the hub that have not loaded in this game
+  for id, raw in pairs(stored.profile) do
+    if defaults[id] == nil and out[id] == nil and not isApp(id) then out[id] = raw end
   end
   for id, bind in pairs(binds) do
     if bind.key then keys[id] = { key = bind.key, mode = bind.mode } end
   end
-  local ok, json = pcall(S.HttpService.JSONEncode, S.HttpService, { ecstasy = 2, values = out, binds = keys, full = true })
+  local ok, json = pcall(S.HttpService.JSONEncode, S.HttpService, { ecstasy = 2, v = 3, values = out, binds = keys, full = true })
   return ok and ("ECSTASY2:" .. toBase64(json)) or nil
 end
 function Config.import(text)
@@ -2506,12 +2537,20 @@ function Config.import(text)
   if coded then json = fromBase64(coded) end
   local ok, data = pcall(S.HttpService.JSONDecode, S.HttpService, json)
   if not ok or type(data) ~= "table" or type(data.values) ~= "table" then return false, 0 end
+  upgrade(data)
   local count = 0
   if data.full then
     for id, default in pairs(defaults) do
-      if data.values[id] == nil and not PLACE[id] and not isDefault(id) then Config.set(id, util.copy(default)) end
+      if data.values[id] == nil and not PLACE[id] and not KEPT[id] and not isDefault(id) then Config.set(id, util.copy(default)) end
     end
   end
+  -- not defined yet: hold on to it, so it applies when that part loads
+  Config.flush()
+  local held = false
+  for id, raw in pairs(data.values) do
+    if defaults[id] == nil and not isApp(id) then stored.profile[id] = raw; held = true end
+  end
+  if held then fs.writeJson(profilePath(Config.profile), { values = stored.profile, game = game.GameId, saved = os.time() }) end
   for id, raw in pairs(data.values) do
     local default = defaults[id]
     local value = decode(raw)
@@ -12228,14 +12267,17 @@ dress = function(character)
   end
   if o.korblox then
     local real = Self.korbloxTemplates()
+    -- R15: the upper leg mesh IS the whole Korblox leg. Lower leg and foot are only hidden, and the
+    -- mesh keeps its own size, hung from the hip (squeezing it into the thigh is what looked broken).
     for _, name in ipairs(RIGHT_LEG) do
       local leg = character:FindFirstChild(name)
       if leg and leg:IsA("BasePart") then
         set(leg, "Transparency", 1)
         local template = real and real[name]
+        local lead = name == "RightUpperLeg" or name == "Right Leg"
         local piece = Self.bones[leg]
         if piece and piece.Parent and template and piece:GetAttribute("EcstasyReal") ~= true then piece:Destroy(); piece = nil end
-        if not (piece and piece.Parent) then
+        if lead and not (piece and piece.Parent) then
           if template then
             piece = template:Clone()
             for _, item in ipairs(piece:GetDescendants()) do
@@ -12244,16 +12286,33 @@ dress = function(character)
             piece.Name = "ECSTASY_Korblox"
             piece.Anchored, piece.CanCollide, piece.CanQuery, piece.CanTouch, piece.CastShadow, piece.Massless = false, false, false, false, false, true
             piece.Transparency = 0
-            piece.Size = leg.Size
-            piece.CFrame = leg.CFrame
+            local c0, c1 = CFrame.new(), CFrame.new()
+            if name == "RightUpperLeg" then
+              local humanoid = character:FindFirstChildOfClass("Humanoid")
+              local function scale(key)
+                local value = humanoid and humanoid:FindFirstChild(key)
+                return value and value.Value or 1
+              end
+              local by = Vector3.new(scale("BodyWidthScale"), scale("BodyHeightScale"), scale("BodyDepthScale"))
+              piece.Size = template.Size * by
+              local hip, own = leg:FindFirstChild("RightHipRigAttachment"), template:FindFirstChild("RightHipRigAttachment")
+              if hip and own then
+                c0, c1 = hip.CFrame, own.CFrame.Rotation + own.Position * by
+              else
+                c0, c1 = CFrame.new(0, leg.Size.Y / 2, 0), CFrame.new(0, piece.Size.Y / 2, 0)
+              end
+            else
+              piece.Size = leg.Size
+            end
+            piece.CFrame = leg.CFrame * c0 * c1:Inverse()
             piece:SetAttribute("EcstasyReal", true)
             piece.Parent = character
-            part("Weld", { Part0 = leg, Part1 = piece }, piece)
+            part("Weld", { Part0 = leg, Part1 = piece, C0 = c0, C1 = c1 }, piece)
             Self.bones[leg] = piece
-          elseif name ~= "RightFoot" then
+          else
             piece = part("Part", { Name = "ECSTASY_Korblox", CanCollide = false, CanQuery = false, CanTouch = false, Massless = true, CastShadow = false,
-              Size = Vector3.new(0.32, math.max(leg.Size.Y * 0.98, 0.4), 0.32), Material = Enum.Material.SmoothPlastic, Color = BONE }, character)
-            part("Weld", { Part0 = leg, Part1 = piece }, piece)
+              Size = Vector3.new(0.32, math.max(leg.Size.Y * (name == "Right Leg" and 1 or 2), 0.4), 0.32), Material = Enum.Material.SmoothPlastic, Color = BONE }, character)
+            part("Weld", { Part0 = leg, Part1 = piece, C0 = CFrame.new(0, leg.Size.Y / 2, 0), C1 = CFrame.new(0, piece.Size.Y / 2, 0) }, piece)
             Self.bones[leg] = piece
           end
         end
@@ -12382,6 +12441,14 @@ local function frame()
   local character = shown()
   local root = character and character:FindFirstChild("HumanoidRootPart")
   if stepFromReset then stepFromReset, stepFrom = false, nil end
+  if o.korblox then
+    for _, body in ipairs(bodies()) do
+      for _, name in ipairs(RIGHT_LEG) do
+        local leg = body:FindFirstChild(name)
+        if leg and leg:IsA("BasePart") and leg.Transparency < 1 then set(leg, "Transparency", 1) end
+      end
+    end
+  end
   if o.bodyTint and o.rainbow and os.clock() - rainbowAt >= 1 / 30 then
     rainbowAt = os.clock()
     Self.hue = Color3.fromHSV((os.clock() * math.max(o.rainbowSpeed or 20, 1) / 100) % 1, 0.8, 1)
