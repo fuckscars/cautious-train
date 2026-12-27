@@ -12728,6 +12728,10 @@ local function opt(who, key) return Config.get(who .. "." .. key) end
 
 local function strip(worn_)
   for _, piece in ipairs(worn_.pieces) do if piece.item then piece.item:Destroy() end end
+  if worn_.proxyPieces then
+    for _, piece in ipairs(worn_.proxyPieces) do if piece.ghost then piece.ghost:Destroy() end end
+  end
+  if worn_.proxy then worn_.proxy:Destroy() end
   if worn_.highlight then worn_.highlight:Destroy() end
 end
 local function drop(character)
@@ -12753,6 +12757,34 @@ local function listParts(who, character)
   return out
 end
 
+-- Highlight on the character always wraps the held tool. When "Include held gun" is off,
+-- highlight a body-only proxy of invisible parts that track the body instead.
+local function ensureBodyProxy(state, who, character)
+  if state.proxy and state.proxy.Parent then return state.proxy end
+  local proxy = Instance.new("Model")
+  proxy.Name = "ChamProxy"
+  proxy.Parent = home()
+  state.proxy, state.proxyPieces = proxy, {}
+  for _, part in ipairs(listParts(who, character)) do
+    local ghost = Instance.new("Part")
+    ghost.Name = part.Name
+    ghost.Size = part.Size
+    -- Highlight skips Transparency == 1; keep nearly invisible so outline still draws
+    ghost.Transparency = 0.99
+    ghost.Anchored = false
+    ghost.CanCollide, ghost.CanTouch, ghost.CanQuery, ghost.CastShadow, ghost.Massless = false, false, false, false, true
+    ghost.Material = Enum.Material.SmoothPlastic
+    ghost.CFrame = part.CFrame
+    ghost.Parent = proxy
+    local weld = Instance.new("WeldConstraint")
+    weld.Part0 = part
+    weld.Part1 = ghost
+    weld.Parent = ghost
+    state.proxyPieces[#state.proxyPieces + 1] = { part = part, ghost = ghost }
+  end
+  return proxy
+end
+
 local function copyOf(part, look)
   local copy
   pcall(function() copy = part:Clone() end)
@@ -12763,9 +12795,16 @@ local function copyOf(part, look)
   pcall(function() copy.TextureID = "" end)
   copy.Name = "Cham"
   inert(copy)
+  copy.Anchored = false
+  copy.Massless = true
   copy.Material, copy.Reflectance = look[1], look[3]
   copy.Size = part.Size * look[4]
+  copy.CFrame = part.CFrame
   copy.Parent = home()
+  local weld = Instance.new("WeldConstraint")
+  weld.Part0 = part
+  weld.Part1 = copy
+  weld.Parent = copy
   return copy
 end
 
@@ -12839,9 +12878,12 @@ local function update(character, state, now)
   local look = LOOK[style]
   if look and look[5] and opt(who, "source") == "picked" then base = look[5] end
   local feet = root.Position.Y - 3
+  local stale = false
   for index, piece in ipairs(state.pieces) do
     local part, item = piece.part, piece.item
-    if item and part.Parent then
+    -- must still be on this character (a holstered/swapped gun lives in Backpack and must not keep a cham)
+    local onBody = part and part.Parent and part:IsDescendantOf(character)
+    if item and onBody then
       local height = math.clamp((part.Position.Y - feet) / 5, 0, 1)
       local color, show, grow = paint(who, base, height, now, index)
       if style == "hologram" then show = show * (0.65 + 0.35 * math.sin(height * 40 - now * 9)) end
@@ -12852,7 +12894,6 @@ local function update(character, state, now)
         if item.Transparency ~= clear then item.Transparency = clear end
         item.LocalTransparencyModifier = part.LocalTransparencyModifier
         if grow ~= piece.grow then item.Size, piece.grow = piece.size * grow, grow end
-        movers[#movers + 1], places[#places + 1] = item, part.CFrame
       elseif piece.kind == "box" then
         item.Color3, item.Size = color, part.Size * 1.03 * grow
         item.Transparency = hidden and 1 or 1 - opacity * 0.75 * show
@@ -12862,13 +12903,32 @@ local function update(character, state, now)
         item.Color3, item.Transparency = color, hidden and 1 or 1 - opacity * show
         item.Visible = part.LocalTransparencyModifier < 0.9
       end
-    elseif item then
-      item:Destroy(); piece.item = nil
+    else
+      if item then item:Destroy(); piece.item = nil end
+      if part and not onBody then stale = true end
+    end
+  end
+  if stale then
+    -- force a full redress next pass so the new gun gets pieces
+    state.count = -1
+    state.checked = 0
+  end
+  -- Keep body-only proxy ghosts aligned (used when held-gun is excluded from Highlight).
+  if state.proxyPieces then
+    for _, piece in ipairs(state.proxyPieces) do
+      local part, ghost = piece.part, piece.ghost
+      if ghost and part and part.Parent and part:IsDescendantOf(character) then
+        if ghost.Size ~= part.Size then ghost.Size = part.Size end
+      elseif ghost then
+        ghost:Destroy(); piece.ghost = nil
+      end
     end
   end
   -- Highlight: through walls must still read as the chosen style (fill amount differs per style).
   -- Material copies stay for line-of-sight; AlwaysOnTop Highlight is what you see through the map.
+  -- NOTE: Adornee = character always wraps Tools. When tool is off, use a body-only proxy.
   local outline, walls = opt(who, "outline"), opt(who, "walls")
+  local includeTool = opt(who, "tool") == true
   local WALL = {
     original = { 1.00, 0.40 }, neon = { 0.95, 0.20 }, forcefield = { 0.38, 0.00 }, flat = { 0.90, 0.45 },
     glass = { 0.32, 0.20 }, crystal = { 0.48, 0.12 }, chrome = { 0.62, 0.05 }, gold = { 0.82, 0.22 },
@@ -12883,7 +12943,11 @@ local function update(character, state, now)
       state.highlight = mark
     end
     local color, show = paint(who, base, 0.55, now, 1)
-    mark.Adornee = character
+    if includeTool then
+      mark.Adornee = character
+    else
+      mark.Adornee = ensureBodyProxy(state, who, character)
+    end
     mark.DepthMode = walls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
     mark.FillColor = color
     local wallFill, wallLine = 0.85, 0.30
@@ -12910,8 +12974,9 @@ end
 local function targets(now)
   local out, camera = {}, workspace.CurrentCamera
   if opt("mychams", "on") then
-    local mine = (B.Self and B.Self.shown and B.Self.shown()) or B.LP.Character
-    if mine and mine.Parent then out[mine] = "mychams" end
+    -- always the real character so local chams come back after death / reset
+    local mine = B.LP.Character
+    if mine and mine.Parent and mine:FindFirstChildOfClass("Humanoid") then out[mine] = "mychams" end
   end
   if opt("chams", "on") and B.Roster and camera then
     local near, range, hideTeam = {}, opt("chams", "range"), opt("chams", "team")
@@ -12939,14 +13004,32 @@ local function chamsFrame()
   for character, who in pairs(want) do
     local state = worn[character]
     if state and (state.who ~= who or state.style ~= opt(who, "style")) then drop(character); state = nil end
-    -- (parts arrive late and guns come and go: look again twice a second)
-    if state and now - state.checked > 0.5 then
+    -- local: refresh often (reset / late limbs). others: twice a second
+    local gap = (who == "mychams") and 0.05 or 0.25
+    if state and now - state.checked > gap then
       state.checked = now
-      if #listParts(who, character) ~= state.count then drop(character); state = nil end
+      local parts = listParts(who, character)
+      local mismatch = #parts ~= state.count
+      if not mismatch and state.pieces then
+        for _, piece in ipairs(state.pieces) do
+          if piece.part and not piece.part:IsDescendantOf(character) then mismatch = true; break end
+        end
+      end
+      if mismatch then drop(character); state = nil end
     end
     update(character, state or dress(who, character), now)
   end
-  if #movers > 0 then workspace:BulkMoveTo(movers, places, Enum.BulkMoveMode.FireCFrameChanged) end
+  if #movers > 0 then
+    -- FireCFrameChanged is the valid BulkMoveMode (ObjectToWorld does not exist and stalled the whole step)
+    local ok = pcall(function()
+      workspace:BulkMoveTo(movers, places, Enum.BulkMoveMode.FireCFrameChanged)
+    end)
+    if not ok then
+      for i = 1, #movers do
+        if movers[i] and places[i] then movers[i].CFrame = places[i] end
+      end
+    end
+  end
 end
 local function redress()
   for character in pairs(worn) do drop(character) end
@@ -13241,10 +13324,39 @@ function Chams.start()
   for _, who in ipairs({ "chams", "mychams" }) do
     Config.on(who .. ".hats", redress)
     Config.on(who .. ".tool", redress)
+    Config.on(who .. ".style", redress)
+    Config.on(who .. ".outline", redress)
+    Config.on(who .. ".walls", redress)
+  end
+  Config.on("mychams.on", redress)
+  -- after death / reset: drop old body so the next frame dresses the new one
+  B.connect(B.LP.CharacterAdded, function(character)
+    redress()
+    if character then
+      B.connect(character.ChildAdded, function(child)
+        if child:IsA("Tool") then redress() end
+      end, "chams.toolAdd")
+      B.connect(character.ChildRemoved, function(child)
+        if child:IsA("Tool") then redress() end
+      end, "chams.toolRemove")
+    end
+  end, "chams.respawn")
+  B.connect(B.LP.CharacterRemoving, function()
+    redress()
+  end, "chams.removing")
+  -- already spawned when chams start
+  if B.LP.Character then
+    B.connect(B.LP.Character.ChildAdded, function(child)
+      if child:IsA("Tool") then redress() end
+    end, "chams.toolAddNow")
+    B.connect(B.LP.Character.ChildRemoved, function(child)
+      if child:IsA("Tool") then redress() end
+    end, "chams.toolRemoveNow")
   end
   local failed = false
   pcall(function()
-    S.RunService:BindToRenderStep("EcstasyChams", Enum.RenderPriority.Camera.Value + 3, function()
+    -- Last: after character CFrames for the frame so fast turns stay locked
+    S.RunService:BindToRenderStep("EcstasyChams", Enum.RenderPriority.Character.Value + 10, function()
       local ok, err = pcall(function() chamsFrame(); auraFrame() end)
       if not ok and not failed then failed = true; B.fault("chams", err) end
     end)
@@ -18356,7 +18468,7 @@ function Music.viewSearch(holder)
   if kit.look == "ecstasy" then glass(field, kit, 1.4) else kit.fill(field, "field") end
   if square then kit.outline(field) else round(field, 10) end
   icon(field, "search", 16, kit, "faint", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0) })
-  local box = kit.entry(field, kit.size)
+  local box = kit.entry(field, 12)
   box.Size, box.Position = UDim2.new(1, -110, 1, 0), UDim2.fromOffset(34, 0)
   box.Text = ""
   local go = frame(field, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0), Size = UDim2.fromOffset(68, 26) })
@@ -21118,19 +21230,45 @@ B.pages[#B.pages + 1] = function()
     refreshKept()
 
     local about = page:section({ title = "About", icon = "info" })
+    local function aboutFace(bold)
+      if B.Vaderpaste and B.Vaderpaste.font then
+        local ok, face, boldFace = pcall(function()
+          local f, b = B.Vaderpaste.font()
+          return f, b
+        end)
+        if ok and typeof(face) == "Font" then return (bold and (boldFace or face) or face) end
+      end
+      return bold and B.F.text600 or B.F.text500
+    end
+    local function aboutSize(n)
+      n = n or 12
+      if B.Vaderpaste then
+        return math.max(8, math.floor(n * ((Config.get("app.vader.textSize") or 100) / 100) + 0.5))
+      end
+      return n
+    end
     local function stat(label, value)
       about:custom({ height = 34, build = function(frame)
-        UI.text(frame, label, "label", "sub", { Position = UDim2.new(0, 14, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), TextSize = 13 })
-        local text = UI.text(frame, "", "mono", "ink", { Position = UDim2.new(1, -14, 0.5, 0), AnchorPoint = Vector2.new(1, 0.5) })
+        local left = UI.new("TextLabel", {
+          BackgroundTransparency = 1, Text = label, FontFace = aboutFace(false), TextSize = aboutSize(12),
+          Position = UDim2.new(0, 14, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.new(0.45, 0, 1, 0),
+          TextXAlignment = Enum.TextXAlignment.Left, TextStrokeTransparency = 0.7, Parent = frame,
+        })
+        Theme.bind(left, "TextColor3", "sub")
+        local right = UI.new("TextLabel", {
+          BackgroundTransparency = 1, Text = "", FontFace = aboutFace(false), TextSize = aboutSize(12),
+          Position = UDim2.new(1, -14, 0.5, 0), AnchorPoint = Vector2.new(1, 0.5), Size = UDim2.new(0.55, -20, 1, 0),
+          TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 0.7, Parent = frame,
+        })
+        Theme.bind(right, "TextColor3", "ink")
         if type(value) == "function" then
-          text.Text = tostring(value())
-          Motion.every(function() if text.Parent and Window.showing("settings") then text.Text = tostring(value()) end end, 2, "about")
-        else text.Text = tostring(value) end
+          right.Text = tostring(value())
+          Motion.every(function() if right.Parent and Window.showing("settings") then right.Text = tostring(value()) end end, 2, "about")
+        else right.Text = tostring(value) end
       end })
     end
     stat("Version", B.VERSION .. "  ·  " .. B.BUILD)
     stat("Executor", B.executor)
-    stat("Assets", function() return Assets.lite and "missing (lite mode)" or (Assets.calls .. " registered this session") end)
     stat("Started in", function() return (B.bootMs or 0) .. " ms" end)
     stat("Faults", function() return #B.faults end)
     about:button({ label = "Copy diagnostics", tip = "Copies info that helps fix a problem.", text = "Copy", run = function()
@@ -22962,13 +23100,22 @@ end
 function kit.clear(instance) instance.BackgroundTransparency = 1 end
 function kit.font(bold) if not FONT then pickFont() end return bold and BOLD or FONT end
 function kit.text(parent, value, props, bold, size)
-  local base = size or 12
-  local all = { TextSize = sizeOf(base), TextTruncate = Enum.TextTruncate.AtEnd }
+  -- pass a whole-pixel base; letters() applies vader size factor once (no double-scale blur)
+  local base = math.max(6, math.floor((size or 12) + 0.5))
+  local all = { TextSize = base, TextTruncate = Enum.TextTruncate.AtEnd, TextStrokeTransparency = 0.65 }
   if props then for key, v in pairs(props) do all[key] = v end end
-  all.TextSize = sizeOf(all.TextSize or base)
-  return text(parent, value, all, bold)
+  if all.TextSize then all.TextSize = math.max(6, math.floor(all.TextSize + 0.5)) end
+  local label = text(parent, value, all, bold)
+  -- hard-pin the active vader face in case a parent UIScale pass remaps letters
+  if FONT then label.FontFace = bold and BOLD or FONT end
+  return label
 end
-function kit.entry(parent, size) return entryBox(parent, size or 12) end
+function kit.entry(parent, size)
+  local entry = entryBox(parent, math.max(6, math.floor((size or 12) + 0.5)))
+  if FONT then entry.FontFace = FONT end
+  entry.TextStrokeTransparency = 0.65
+  return entry
+end
 function kit.outline(frame) return lined(frame, C.dark) end
 function kit.corner() return nil end
 function kit.menu(anchor, items)
@@ -45571,7 +45718,7 @@ local function hitbox(parent, props)
   return b
 end
 local function preview(holder)
-  local kit = Window.activeKit()
+  local kit = (B.Vaderpaste and Window.look() == "vaderpaste" and B.Vaderpaste.kit) or Window.activeKit()
   local square = (kit.look == "unnamed" or (kit.look == "vaderpaste" or kit.look == "atlanta"))
   local stage = frame(holder, { Name = "Stage", Size = UDim2.new(1, 0, 1, -6), ClipsDescendants = true })
   kit.fill(stage, "field")
@@ -45584,11 +45731,11 @@ local function preview(holder)
   camera.FieldOfView = 26
   camera.Parent = view
   view.CurrentCamera = camera
-  local title = kit.text(stage, "", { Position = UDim2.fromOffset(12, 10), Size = UDim2.new(1, -24, 0, 18), ZIndex = 3 }, true, kit.size + 2)
-  local sub = kit.text(stage, "", { Position = UDim2.fromOffset(12, 30), Size = UDim2.new(1, -24, 0, 14), ZIndex = 3 }, false, kit.size - 1)
+  local title = kit.text(stage, "", { Position = UDim2.fromOffset(12, 10), Size = UDim2.new(1, -24, 0, 18), ZIndex = 3, TextStrokeTransparency = 0.75 }, true, 13)
+  local sub = kit.text(stage, "", { Position = UDim2.fromOffset(12, 30), Size = UDim2.new(1, -24, 0, 14), ZIndex = 3, TextStrokeTransparency = 0.75 }, false, 11)
   kit.paint(sub, "TextColor3", "dim")
   local hint = kit.text(stage, "drag to turn", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.fromOffset(160, 14),
-    TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 3 }, false, kit.size - 3)
+    TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 3, TextStrokeTransparency = 0.8 }, false, 10)
   kit.paint(hint, "TextColor3", "faint")
   local model, radius = nil, 2
   local shown = nil
@@ -45658,7 +45805,7 @@ local function preview(holder)
   end, nil, "dahood.skins.preview")
 end
 local function picker(holder)
-  local kit = Window.activeKit()
+  local kit = (B.Vaderpaste and Window.look() == "vaderpaste" and B.Vaderpaste.kit) or Window.activeKit()
   local square = (kit.look == "unnamed" or (kit.look == "vaderpaste" or kit.look == "atlanta"))
   local field = frame(holder, { Name = "Search", Size = UDim2.new(1, -96, 0, 30) })
   kit.fill(field, "field")
@@ -45669,7 +45816,7 @@ local function picker(holder)
   local clear = frame(holder, { Name = "Default", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(88, 30) })
   kit.fill(clear, "field")
   if square then kit.outline(clear) else kit.corner(clear, 15) end
-  kit.text(clear, "Default", { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center }, true, kit.size - 1)
+  kit.text(clear, "Default", { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.75 }, true, 12)
   hitbox(clear).Activated:Connect(B.safe("dahood.skins.default", function() UI.sfx("click", 0.6); choose(Config.get("dahood.skinGun"), nil) end))
   local area = frame(holder, { Name = "List", Size = UDim2.new(1, 0, 1, -38), Position = UDim2.fromOffset(0, 38), ClipsDescendants = true })
   local scroller = Instance.new("ScrollingFrame")
@@ -45691,9 +45838,9 @@ local function picker(holder)
         if skin.name == worn then kit.fill(row, "field") end
         frame(row, { Size = UDim2.fromOffset(3, square and 14 or 18), Position = UDim2.new(0, 6, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), BackgroundTransparency = 0,
           BackgroundColor3 = TINT[skin.rarity] or TINT.Common })
-        kit.text(row, skin.label, { Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -100, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd }, false, kit.size)
+        kit.text(row, skin.label, { Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -100, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd, TextStrokeTransparency = 0.75 }, false, 12)
         local tag = kit.text(row, skin.name == worn and "WORN" or string.upper(skin.rarity), { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 0),
-          Size = UDim2.new(0, 80, 1, 0), TextXAlignment = Enum.TextXAlignment.Right }, true, kit.size - 3)
+          Size = UDim2.new(0, 80, 1, 0), TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 0.75 }, true, 11)
         kit.paint(tag, "TextColor3", skin.name == worn and "accent" or "faint")
         local button = hitbox(row)
         button.MouseEnter:Connect(function()
