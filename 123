@@ -12974,9 +12974,9 @@ end
 local function targets(now)
   local out, camera = {}, workspace.CurrentCamera
   if opt("mychams", "on") then
-    -- always the real character so local chams come back after death / reset
+    -- real character (Humanoid may arrive a frame late after respawn)
     local mine = B.LP.Character
-    if mine and mine.Parent and mine:FindFirstChildOfClass("Humanoid") then out[mine] = "mychams" end
+    if mine and mine.Parent then out[mine] = "mychams" end
   end
   if opt("chams", "on") and B.Roster and camera then
     local near, range, hideTeam = {}, opt("chams", "range"), opt("chams", "team")
@@ -13006,13 +13006,13 @@ local function chamsFrame()
     if state and (state.who ~= who or state.style ~= opt(who, "style")) then drop(character); state = nil end
     -- local: refresh often (reset / late limbs). others: twice a second
     local gap = (who == "mychams") and 0.05 or 0.25
-    if state and now - state.checked > gap then
+    if state and (state.count < 0 or now - state.checked > gap) then
       state.checked = now
       local parts = listParts(who, character)
       local mismatch = #parts ~= state.count
       if not mismatch and state.pieces then
         for _, piece in ipairs(state.pieces) do
-          if piece.part and not piece.part:IsDescendantOf(character) then mismatch = true; break end
+          if not piece.part or not piece.part:IsDescendantOf(character) then mismatch = true; break end
         end
       end
       if mismatch then drop(character); state = nil end
@@ -13329,29 +13329,36 @@ function Chams.start()
     Config.on(who .. ".walls", redress)
   end
   Config.on("mychams.on", redress)
-  -- after death / reset: drop old body so the next frame dresses the new one
-  B.connect(B.LP.CharacterAdded, function(character)
-    redress()
-    if character then
-      B.connect(character.ChildAdded, function(child)
-        if child:IsA("Tool") then redress() end
-      end, "chams.toolAdd")
-      B.connect(character.ChildRemoved, function(child)
-        if child:IsA("Tool") then redress() end
-      end, "chams.toolRemove")
-    end
-  end, "chams.respawn")
-  B.connect(B.LP.CharacterRemoving, function()
+  local function watchCharacter(character)
+    if not character then return end
+    B.connect(character.ChildAdded, function(child)
+      if child:IsA("Tool") then redress() end
+    end, "chams.toolAdd")
+    B.connect(character.ChildRemoved, function(child)
+      if child:IsA("Tool") then redress() end
+    end, "chams.toolRemove")
+    -- limbs / mesh arrive over several frames after respawn
+    B.connect(character.DescendantAdded, function(obj)
+      if obj:IsA("BasePart") or obj:IsA("Accessory") then
+        local state = worn[character]
+        if state then state.count, state.checked = -1, 0 end
+      end
+    end, "chams.parts")
+  end
+  -- after death / reset: drop corpse, then re-dress when the new body is ready
+  B.connect(B.LP.CharacterRemoving, function(character)
+    if character then drop(character) end
     redress()
   end, "chams.removing")
-  -- already spawned when chams start
+  B.connect(B.LP.CharacterAdded, function(character)
+    redress()
+    watchCharacter(character)
+    task.defer(redress)
+    task.delay(0.2, redress)
+    task.delay(0.6, redress)
+  end, "chams.respawn")
   if B.LP.Character then
-    B.connect(B.LP.Character.ChildAdded, function(child)
-      if child:IsA("Tool") then redress() end
-    end, "chams.toolAddNow")
-    B.connect(B.LP.Character.ChildRemoved, function(child)
-      if child:IsA("Tool") then redress() end
-    end, "chams.toolRemoveNow")
+    watchCharacter(B.LP.Character)
   end
   local failed = false
   pcall(function()
@@ -36470,12 +36477,138 @@ function DH.applyPreset(id)
   return nil
 end
 
+-- Recommended ragebot + maneuvers + resolver from current ping (same source smart lag uses).
+function DH.applyRecommended()
+  local ms = 60
+  if B.Hud and B.Hud.ping then
+    local ok, v = pcall(B.Hud.ping)
+    if ok and type(v) == "number" and v == v then ms = math.clamp(v, 1, 400) end
+  end
+  local ping = ms / 1000
+  local band = ms < 40 and "low" or ms < 75 and "mid" or ms < 110 and "high" or "very high"
+  -- scale around 60 ms: low < 1, high > 1
+  local t = math.clamp(ms / 60, 0.55, 2.2)
+
+  -- 1) full Main preset (every ragebot + maneuver + arsenal key it carries)
+  DH.applyPreset("main")
+
+  -- 2) ping overlay: full ragebot / maneuvers package
+  local pack = {
+    -- core rage
+    smartLag = true, lagWindow = 2, stance = "blink", priority = "threat",
+    threatWeight = band == "low" and 4 or 3.5, spreadWeight = 2.5, stick = true,
+    salvo = true, pipeline = true, walls = true, noclip = true, bunker = true,
+    guns = { "[Double-Barrel SG]", "[Rifle]" }, fire = "fastest", part = "head",
+    smartReload = true, oneTap = true, armorSafe = true, learn = true, snipe = true,
+    stomp = true, finish = "above", cross = true, frenzy = true, never = true,
+    exposeMax = 0, padTrap = true, hover = "adaptive",
+    -- prediction
+    predict = "custom",
+    leadBase = band == "low" and 0.08 or band == "mid" and 0.10 or band == "high" and 0.12 or 0.15,
+    leadMult = band == "low" and 1.7 or band == "mid" and 2.0 or band == "high" and 2.3 or 2.6,
+    lead = math.clamp(0.07 + ping * 1.7, 0.1, 0.5),
+    -- timing
+    arrive = math.clamp(0.08 + ping * 0.6, 0.1, 0.4),
+    seen = band == "low" and 0.03 or band == "mid" and 0.05 or band == "high" and 0.07 or 0.09,
+    shieldLead = math.clamp(0.05 + ping * 0.45, 0.05, 0.25),
+    margin = math.clamp(0.01 + ping * 0.08, 0.01, 0.04),
+    switchWait = math.clamp(0.12 + ping * 0.4, 0.12, 0.32),
+    stompUp = band == "low" and 3 or 3.5, stompEvery = math.clamp(0.45 + ping * 1.2, 0.45, 0.9),
+    salvoWait = math.clamp(1.1 + ping * 2.5, 1.1, 2.0),
+    -- combat behaviours (on; slower ping = a bit more patience via resolver)
+    bait = band ~= "low", flak = true, flakOpen = true, lure = true, ambush = true,
+    pounce = true, press = true, ringLure = true, snipeGuard = true, baitGuard = true,
+    -- maneuvers / position
+    radius = math.clamp(48 + ms * 0.22, 48, 90),
+    jitter = true, spin = true,
+    motion = band == "very high" and "jitter" or "flicker",
+    motionSpeed = math.clamp(300 - ms * 1.4, 90, 300),
+    motionSize = band == "low" and 3 or 4,
+    facing = "random",
+    yawSpeed = math.clamp(80 - ms * 0.35, 28, 80),
+    yawOffset = 180,
+    strafeHeight = math.clamp(14 + ms * 0.08, 14, 32),
+    strafeSpeed = math.clamp(85 - ms * 0.45, 22, 85),
+    strafeTop = math.clamp(2400 - ms * 8, 1000, 2400),
+    strafeRandom = band == "low" and 0.55 or 0.75,
+    strafeWave = math.clamp(34 - ms * 0.08, 18, 34),
+    pathSpeeds = false, orbitX = 1, spiralX = 1, helixX = 1, figure8X = 1, waveX = 1,
+    cycle = false, cycleEvery = math.clamp(4.5 + ping * 4, 4.5, 8),
+    cycleKinds = { "spiral", "helix", "figure8", "wave" },
+    wait = "void", cloud = 1010, cycloneSpeed = band == "low" and 6 or 5,
+    skySize = 95, skyUp = 300, skyHold = math.clamp(0.12 + ping * 0.6, 0.12, 0.35), skyDrift = 0,
+    swarmHold = math.clamp(0.07 + ping * 0.35, 0.07, 0.18),
+    swarmShake = math.clamp(8 - ms * 0.03, 3, 8),
+    voidRoam = true, voidFar = 1000000000, voidJitter = 10000000, voidHigh = 1000000,
+    -- restock
+    autoGuns = true, autoAmmo = true, mags = band == "very high" and 8 or 6, reloadBelow = 100,
+    autoArmor = true, armorBelow = 100, shopSafe = 0,
+  }
+  for key, value in pairs(pack) do
+    Config.set("dahood." .. key, type(value) == "table" and table.clone(value) or value)
+  end
+
+  -- 3) every resolver slider (DH.TUNE): scale from measured default by ping
+  if type(DH.TUNE) == "table" then
+    for _, entry in ipairs(DH.TUNE) do
+      local id = entry.id or ("dahood.k." .. (entry[9] == "PRESS" and "PRESS_" or "") .. tostring(entry[2]))
+      local base = entry.default
+      if type(base) ~= "number" then base = Config.defaults and Config.defaults[id] end
+      if type(base) ~= "number" then base = Config.get(id) end
+      if type(base) == "number" then
+        local key = entry[2]
+        local minV, maxV, step = entry[5], entry[6], entry[7]
+        local value = base
+        -- time / lag style keys: more ping → larger
+        if key == "LAG" then value = math.clamp(math.max(base, ping * 0.95 + 0.04), minV, maxV)
+        elseif key == "LAG_MOST" then value = math.clamp(math.max(base, ping * 1.4 + 0.12), minV, maxV)
+        elseif key == "RETRY" or key == "PERIOD" or key == "STAY" or key == "SHY"
+          or key == "LURE_SHOW" or key == "LURE_FROM" or key == "LURE_FIRE" or key == "LURE_FIRE_COMER" or key == "LURE_REST"
+          or key == "POUNCE_STAY" or key == "WINDOW" then
+          value = math.clamp(base * (0.75 + 0.35 * t), minV, maxV)
+        elseif key == "TRIES" or key == "CLAIMS" or key == "POUNCE_MARKS" or key == "MARKS" or key == "LEAST" then
+          value = math.clamp(base * (0.85 + 0.25 * t), minV, maxV)
+        elseif key == "REACH" or key == "HIT_SLACK" or key == "APART" or key == "MARK_APART"
+          or key == "CHASE" or key == "FOLLOW" or key == "SWARM_MIN" or key == "SWARM_STEP"
+          or key == "SWARM_CLEAR" or key == "SWARM_FAR" or key == "POUNCE_OUT" or key == "NEAR"
+          or key == "OUTSIDE" or key == "FOLLOW_NEAR" or key == "FOLLOW_BAND" or key == "HEX"
+          or key == "POUNCE_LOW" or key == "POUNCE_HIGH" then
+          value = math.clamp(base * (0.9 + 0.2 * t), minV, maxV)
+        elseif key == "RATE" then
+          value = math.clamp(base * (1.15 - 0.15 * t), minV, maxV)
+        else
+          -- generic: lean safer as ping rises
+          value = math.clamp(base * (0.9 + 0.2 * t), minV, maxV)
+        end
+        if step and step >= 1 then value = math.floor(value + 0.5)
+        elseif step and step > 0 then
+          value = math.floor(value / step + 0.5) * step
+        end
+        value = math.clamp(value, minV, maxV)
+        Config.set(id, value)
+      end
+    end
+  end
+
+  return ms, band
+end
+
 local function ragebotPage(hub)
   hub:page({ id = "ragebot", title = "Ragebot", icon = "crosshair", build = function(page)
     local presets = page:section({ title = "Preset", icon = "sparkles", desc = "The settings that beat the best bots, in one click." })
     presets:button({ id = "dahood.presetApply", label = "Main preset", desc = "Sets every ragebot, maneuver and arsenal setting.", text = "Apply", run = function()
       local name = DH.applyPreset("main")
       if name then Window.toast({ title = name, text = "Settings applied.", icon = "sparkles", time = 2.5 }) end
+    end })
+    presets:button({ id = "dahood.presetPing", label = "Recommended for ping", desc = "Full ragebot, maneuvers and resolver tuned to your current ping (HUD / smart lag).", text = "Apply", run = function()
+      local ms, band = DH.applyRecommended()
+      Window.toast({
+        title = "Recommended config",
+        text = string.format("%d ms · %s ping — full ragebot, maneuvers and resolver applied.", ms, band),
+        icon = "wifi",
+        tone = "ok",
+        time = 3.5,
+      })
     end })
     local main = page:section({ title = "Ragebot", icon = "skull", desc = "Kills every marked player, over and over." })
     main:toggle({ id = "dahood.on", label = "Ragebot", desc = "Tap its key: on/off. Hold it: pick who to hunt." })
