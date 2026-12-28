@@ -2261,7 +2261,11 @@ B.onUnload:connect(function() Config.flush() end)
 -- these used to be on by themselves. Now every execute starts with them off; a config turns them on.
 local START_OFF = {}
 for _, id in ipairs({ "esp.enabled", "move.fly", "move.noVoid", "move.voidRescue", "world.noFog", "world.antiAfk", "dahood.unknock",
-  "dahood.skinsOn", "dahood.chatCmds", "dahood.chatControl", "dahood.oneTap", "dahood.armorSafe", "dahood.never" }) do START_OFF[id] = true end
+  "dahood.skinsOn", "dahood.chatCmds", "dahood.chatControl", "dahood.oneTap", "dahood.armorSafe", "dahood.never",
+  "dahood.headTap", "dahood.manip", "dahood.shotGuard", "dahood.noSpread", "dahood.tracers", "dahood.marker", "dahood.damage",
+  "dahood.card", "dahood.oneTapBanner", "dahood.muteHit", "dahood.hudFeed" }) do START_OFF[id] = true end
+-- the same for the sound pickers: off is a choice in the list
+local SOUND_WAS = { ["dahood.hitSound"] = "rbx:gamesense", ["dahood.headSound"] = "rbx:neverlose", ["dahood.knockSound"] = "rbx:bameware" }
 -- lists you built up (not switches): they carry over between runs
 local KEPT = {}
 for _, id in ipairs({ "players.friends", "players.targets", "players.hidden", "dahood.crewTarget", "dahood.crewWhite",
@@ -2272,6 +2276,9 @@ local function upgrade(data)
   for id in pairs(START_OFF) do
     if data.values[id] == nil then data.values[id] = true end
   end
+  for id, was in pairs(SOUND_WAS) do
+    if data.values[id] == nil then data.values[id] = was end
+  end
   return data
 end
 
@@ -2280,6 +2287,7 @@ function Config.define(id, default)
   local ships = decode(shippedValues[id])
   if ships ~= nil and sameType(ships, default) then default = ships end
   if START_OFF[id] then default = false end
+  if SOUND_WAS[id] then default = "off" end
   defaults[id] = default
   local bucket = isApp(id) and stored.app or stored.profile
   local key = isApp(id) and id or slotOf(id)
@@ -2549,6 +2557,12 @@ function Config.import(text)
   -- not defined yet: hold on to it, so it applies when that part loads
   Config.flush()
   local held = false
+  if data.full then
+    for key in pairs(table.clone(stored.profile)) do
+      local id = string.match(key, "^[^:]+:(.+)$") or key
+      if defaults[id] == nil and data.values[id] == nil and not KEPT[id] then stored.profile[key] = nil; held = true end
+    end
+  end
   for id, raw in pairs(data.values) do
     if defaults[id] == nil and not isApp(id) then stored.profile[id] = raw; held = true end
   end
