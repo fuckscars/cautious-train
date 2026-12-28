@@ -40181,13 +40181,32 @@ local function runRevive(job)
   end
   if DH.stateOf(who) ~= "down" then return false, describe(who) .. " is " .. DH.stateOf(who) .. " now" end
   api.setStatus("reviving: " .. who.Name)
-  local began, prompts, held = os.clock(), 0, false
+  local began, prompts = os.clock(), 0
   local pressed, presses, longest = nil, 0, 0
-  local spot, spotFor, spotAt
+  local spot, spotFor, spotAt, spotTry
+  local try, ready = 1, os.clock() + api.lag() + 0.25
+  local before, animAt, goneAt = {}, nil, nil
+  -- action animations on your own body: how a revive that is really running shows
+  local function actions()
+    local out = {}
+    pcall(function()
+      for _, track in ipairs(B.humanoid():GetPlayingAnimationTracks()) do
+        if string.sub(track.Priority.Name, 1, 6) == "Action" then out[track] = true end
+      end
+    end)
+    return out
+  end
   local function letGo()
     for thing in pairs(job.holds or {}) do pcall(function() thing:InputHoldEnd() end) end
-    job.holds, held, job.keyDown = {}, false, false
+    job.holds, job.keyDown = {}, false
     holdE(false)
+  end
+  -- let go, leave a gap the server can see, then press again (from another spot if it never took)
+  local function again(move)
+    letGo()
+    pressed, animAt, goneAt = nil, nil, nil
+    ready = os.clock() + api.lag() + 0.35
+    if move then try = try % 4 + 1 end
   end
   me = B.character()
   while true do
@@ -40195,6 +40214,7 @@ local function runRevive(job)
     local state = DH.stateOf(who)
     if state ~= "down" then
       if state == "dead" or state == "gone" or state == "none" then return false, describe(who) .. " is " .. state .. " now" end
+      if animAt and (not goneAt or os.clock() - goneAt < 1) then chat.reviveShows = true end
       return true, "revived " .. describe(who)
     end
     local mine = DH.stateOf(B.LP)
@@ -40208,22 +40228,35 @@ local function runRevive(job)
     local away = from and Vector3.new(from.Position.X - torso.Position.X, 0, from.Position.Z - torso.Position.Z) or Vector3.new(1, 0, 0)
     if away.Magnitude < 0.5 then away = Vector3.new(1, 0, 0) end
     -- Picked twice a second at most: hopping about would break the hold.
-    if not spot or spotFor ~= torso or os.clock() - spotAt > 0.5 then
+    if not spot or spotFor ~= torso or spotTry ~= try or os.clock() - spotAt > 0.5 then
       local offset, crowded = reviveSpot(who, torso, away)
-      if not spot or spotFor ~= torso or (crowded and (offset - spot).Magnitude > 2) then spot = offset end
-      spotFor, spotAt = torso, os.clock()
+      if not crowded then
+        if try == 2 then offset = Vector3.new(offset.X * 0.55, offset.Y, offset.Z * 0.55)
+        elseif try == 3 then offset = Vector3.new(0, 3, 0)
+        elseif try == 4 then offset = Vector3.new(-offset.X, offset.Y, -offset.Z) end
+      end
+      if not spot or spotFor ~= torso or spotTry ~= try or (crowded and (offset - spot).Magnitude > 2) then
+        if pressed then again(false) end
+        spot = offset
+      end
+      spotFor, spotAt, spotTry = torso, os.clock(), try
     end
     api.pin("spot", torso.Position + spot, torso.Position)
     me = B.character() or me
     tool = medkitTool()
     if not tool then return false, "the medkit is gone" end
-    if tool.Parent ~= me then pcall(function() tool.Parent = me end) end
-    -- A hold that was dropped (a hit, a window switch, a moved body) never restarts by itself: let go and press again.
-    if pressed and os.clock() - pressed > math.max(7, longest + 3) then
-      letGo()
-      pressed = nil
-    elseif os.clock() - began > api.lag() + 0.2 then
-      if not pressed then pressed, presses = os.clock(), presses + 1 end
+    if tool.Parent ~= me then
+      pcall(function() tool.Parent = me end)
+      if pressed then again(false) else ready = math.max(ready, os.clock() + api.lag() + 0.15) end
+    end
+    if not pressed then
+      if os.clock() >= ready then
+        before = actions()
+        pressed, presses = os.clock(), presses + 1
+        job.keyDown = true
+        holdE(true)
+      end
+    else
       job.holds = job.holds or {}
       for _, thing in ipairs(who.Character:GetDescendants()) do
         if thing:IsA("ProximityPrompt") then
@@ -40237,8 +40270,19 @@ local function runRevive(job)
           end
         end
       end
-      if not held then held = true; job.keyDown = true; holdE(true) end
       if REVIVE_ACTIVATE then pcall(function() tool:Activate() end) end
+      local playing = false
+      for track in pairs(actions()) do
+        if not before[track] then playing = true; break end
+      end
+      if playing then animAt, goneAt = animAt or os.clock(), nil
+      elseif animAt then goneAt = goneAt or os.clock() end
+      local since = os.clock() - pressed
+      if goneAt and os.clock() - goneAt > 0.3 then
+        again(false) -- it had started and then stopped
+      elseif (chat.reviveShows and not animAt and since > api.lag() + 1.5) or since > math.max(7, longest + 3) then
+        again(true) -- it never took
+      end
     end
   end
 end
