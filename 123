@@ -2905,7 +2905,8 @@ function Controls.toggle(section, spec)
   spec.kind = "toggle"
   spec.bindable = spec.bindable ~= false
   local id = spec.id
-  local value = id and Config.define(id, spec.default == true) or (spec.default == true)
+  local value = spec.default == true
+  if id then value = Config.define(id, value) end          -- (not "a or b": a saved off is false, and showed as the default)
   local row = makeRow(section, spec, spec.children and 92 or 62)
   if id and spec.bindable then
     bindChip(row.slot, id, 1)
@@ -22520,7 +22521,8 @@ end
 function Section:toggle(spec)
   local id = spec.id
   local bindable = spec.bindable ~= false
-  local value = id and Config.define(id, spec.default == true) or (spec.default == true)
+  local value = spec.default == true
+  if id then value = Config.define(id, value) end          -- (not "a or b": a saved off is false, and showed as the default)
   local line = row(self, 16)
   findable(self, line, spec.label, spec.desc)
   local square = lined(box(line, { Size = UDim2.fromOffset(10, 10), Position = UDim2.new(0, 1, 0.5, -5), BackgroundColor3 = C.field }), C.dark)
@@ -24064,7 +24066,8 @@ end
 function Section:toggle(spec)
   local id = spec.id
   local bindable = spec.bindable ~= false
-  local value = id and Config.define(id, spec.default == true) or (spec.default == true)
+  local value = spec.default == true
+  if id then value = Config.define(id, value) end          -- (not "a or b": a saved off is false, and showed as the default)
   local desc = spec.desc
   local line = row(self, desc and ROW_H or COMPACT_H)
   findable(self, line, spec.label, desc)
@@ -26531,7 +26534,8 @@ end
 function Section:toggle(spec)
   local id = spec.id
   local bindable = spec.bindable ~= false
-  local value = id and Config.define(id, spec.default == true) or (spec.default == true)
+  local value = spec.default == true
+  if id then value = Config.define(id, value) end          -- (not "a or b": a saved off is false, and showed as the default)
   value = (value == true)
   local line = row(self, 12)
   findable(self, line, spec.label, spec.desc)
@@ -28161,7 +28165,8 @@ end
 function Section:toggle(spec)
   local id = spec.id
   local bindable = spec.bindable ~= false
-  local value = id and Config.define(id, spec.default == true) or (spec.default == true)
+  local value = spec.default == true
+  if id then value = Config.define(id, value) end          -- (not "a or b": a saved off is false, and showed as the default)
   value = (value == true)
   local line = row(self, 12)
   findable(self, line, spec.label, spec.desc)
@@ -30182,7 +30187,7 @@ local function start(hub)
     leadBase = LEAD_BASE, leadMult = 2, strafeHeight = 14, strafeSpeed = 1.2, strafeRandom = 0.35, strafeWave = 8,
     cycle = false, cycleEvery = 3, cycleKinds = { "swarm", "orbit", "above" }, facing = "random", yawSpeed = 3, yawOffset = 0,
     hudTargets = true, desync = false, unsync = false, preset = "crowd", smartReload = true, walls = true, noclip = true, bunker = true, flakOpen = true, exposeMax = 0,
-    markBy = "either", markRadius = 90, camGlide = 0, camStill = 0, shopSafe = 0,
+    markBy = "either", markRadius = 90, camGlide = 0, camStill = 0, shopSafe = 0, safeBuy = false,
     selfGlow = true, selfGlowColor = Color3.fromRGB(255, 255, 255), selfGlowFill = 25, brandColor = Color3.fromRGB(180, 140, 255), brandEffect = "none",
     never = false, skyHold = 0.2, skySize = 95, skyUp = 300, skyDrift = 0, swarmHold = SWARM_HOLD, swarmShake = SWARM_SHAKE, cycloneSpeed = 5,
     strafeTop = STRAFE_FAST, pathSpeeds = false, learn = true, orbitX = 1, spiralX = 1, helixX = 1, figure8X = 1, waveX = 1, armorSafe = false, oneTap = false,
@@ -31433,6 +31438,21 @@ local function start(hub)
     end
     return side.covers[pad] or nil
   end
+  -- Safe buying: under the floor the pad sits on, and still near enough for the server to take the click
+  function side.padUnder(pad, head)
+    if not O.safeBuy then return nil end
+    local detector = pad:FindFirstChildOfClass("ClickDetector")
+    local reach = math.min(detector and detector.MaxActivationDistance or SHOP_REACH, SHOP_REACH) - 1
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { pad, B.character() }
+    local floor = workspace:Raycast(head.Position, Vector3.new(0, -12, 0), params)
+    local gap = floor and head.Position.Y - floor.Position.Y or 1
+    local down = math.min(gap + 4, reach)
+    if down < gap + 2.5 then return nil end                      -- (the pad is clicked from too close to get under it)
+    return head.Position - Vector3.new(0, down, 0)
+  end
+  DH.padUnder = side.padUnder
   function side.knocksPerShot(kind, health, armor)
     local hit = kind.damage * (O.part == "head" and HEAD or 1)
     for shots = 1, 40 do
@@ -32110,9 +32130,11 @@ local function start(hub)
     local head, detector = pad:FindFirstChild("Head"), pad:FindFirstChildOfClass("ClickDetector")
     if not (head and detector) then return false end
     setStatus("buying: " .. label)
-    if not (pinned.mode == "spot" and (pinned.spot - head.Position).Magnitude <= SHOP_REACH) then
+    local below = side.padUnder(pad, head)
+    local there = pinned.mode == "spot" and (below and pinned.spot == below or not below and (pinned.spot - head.Position).Magnitude <= SHOP_REACH)
+    if not there then
       local cover = O.bunker and side.padCover(pad, head)
-      pin("spot", head.Position + (cover or Vector3.new(0, 4, 0)))
+      pin("spot", below or head.Position + (cover or Vector3.new(0, 4, 0)))
       if not hold(lag() + 0.04) then return false end
     end
     for _ = 1, 4 do
@@ -32131,9 +32153,11 @@ local function start(hub)
     local head, detector = pad:FindFirstChild("Head"), pad:FindFirstChildOfClass("ClickDetector")
     if not (head and detector) then return false end
     setStatus("buying: " .. label .. " x" .. count)
-    if not (pinned.mode == "spot" and (pinned.spot - head.Position).Magnitude <= SHOP_REACH) then
+    local below = side.padUnder(pad, head)
+    local there = pinned.mode == "spot" and (below and pinned.spot == below or not below and (pinned.spot - head.Position).Magnitude <= SHOP_REACH)
+    if not there then
       local cover = O.bunker and side.padCover(pad, head)
-      pin("spot", head.Position + (cover or Vector3.new(0, 4, 0)))
+      pin("spot", below or head.Position + (cover or Vector3.new(0, 4, 0)))
       if not hold(lag() + 0.04) then return false end
     end
     for _ = 1, count do
@@ -34137,6 +34161,10 @@ local function start(hub)
             pcall(function() Window.toast({ title = "no floor to go under, shooting from the usual place", icon = "triangle-alert", tone = "warn" }) end)
           end
         end
+        -- .above: a command (or fighting back) shoots from straight over them, whatever Hover and Bunker say
+        local overNow = not underNow and Config.get("dahood.cmdFrom") == "over" and ((DH.job ~= nil and DH.job.player == player)
+          or (DH.who ~= nil and DH.who.auto ~= nil and DH.who.auto.players[player.UserId] ~= nil))
+        if overNow then inside, finishing, side.kindNow, side.adaptive = {}, false, "above", nil end
         if #inside > 0 then finishing = false end
         local reach = reachOf(guns)
         if fast then reach = math.max(reach - seen.velocity.Magnitude * 0.15 / 0.8, 12) end
@@ -34147,8 +34175,13 @@ local function start(hub)
           pool.bunker = true
         else
           pool.bunker = nil
-          refreshPool(character, centre, hit, reach, (finishing and "above") or (seen.haunt and ((seen.haunt.press and "press") or (seen.haunt.snipe and "snipe") or (seen.haunt.den and (seen.haunt.pounce and "pounce" or "afar")) or (swarms() and "swarm") or "far")) or nil, seen.haunt)
-          if O.bunker and not O.flakOpen and seen.haunt and not seen.haunt.den and not seen.haunt.snipe and not seen.haunt.press then pool.blind = true end
+          refreshPool(character, centre, hit, reach, (overNow and "above") or (finishing and "above") or (seen.haunt and ((seen.haunt.press and "press") or (seen.haunt.snipe and "snipe") or (seen.haunt.den and (seen.haunt.pounce and "pounce" or "afar")) or (swarms() and "swarm") or "far")) or nil, seen.haunt)
+          if O.bunker and not overNow and not O.flakOpen and seen.haunt and not seen.haunt.den and not seen.haunt.snipe and not seen.haunt.press then pool.blind = true end
+          if overNow and pool.blind then
+            -- a ceiling in the way: the usual place rather than none
+            side.pick(player, seen, now)
+            refreshPool(character, centre, hit, reach, swarms() and "swarm" or nil, seen.haunt)
+          end
         end
         local edge
         if pool.blind and O.walls and not seen.haunt then
@@ -36181,7 +36214,7 @@ local function start(hub)
   for _, id in ipairs({ "dahood.tint", "dahood.tintColor" }) do Config.on(id, function() task.defer(paintTint) end) end
   B.connect(RunService.Heartbeat, place, "dahood.place")
   B.connect(RunService.Stepped, function()
-    if not (O.noclip and moving() and (pinned.mode == "strike" or pinned.mode == "stomp" or pinned.mode == "spot")) then return end
+    if not ((O.noclip or (O.safeBuy and pinned.mode == "spot")) and moving() and (pinned.mode == "strike" or pinned.mode == "stomp" or pinned.mode == "spot")) then return end
     local me = B.character()
     if not me then return end
     for _, part in ipairs(B.partsOf(me)) do
@@ -37273,6 +37306,7 @@ local function loadoutPage(hub)
       sub:slider({ id = "dahood.armorBelow", label = "Armor below", tip = "Buys armor when yours drops under this.", min = 10, max = 130, step = 5, default = 100 })
     end })
     buying:slider({ id = "dahood.shopSafe", label = "Safe shopping", desc = "Another pad when someone stands this near one. 0: off.", min = 0, max = 120, step = 5, default = 0, suffix = " st" })
+    buying:toggle({ id = "dahood.safeBuy", label = "Safe buying", desc = "Buys from under the floor beneath the pad: restocking, auto armor, loadout and medkits.", default = false })
     buying:button({ label = "Buy loadout", desc = "DB, Rifle, LMG, AUG + 8 ammo each + Chicken. Skips guns you already own.", text = "Buy", bindable = false, run = function()
       local supply = B.DaHood and B.DaHood.supply
       if not (supply and supply.buyLoadout) then
@@ -39794,10 +39828,15 @@ define({ "under", "ug" }, { help = "under: commands and Bullet TP (.stomp .bring
     Config.set("dahood.cmdFrom", "under")
     return true, "under", "commands now shoot from under the floor (a stomp is a little slower: it cannot go from straight over them)", "good"
   end })
-define({ "above", "ab" }, { help = "above: commands shoot from over them, as usual",
+define({ "above", "ab" }, { help = "above: commands shoot from straight over them",
   run = function()
-    Config.set("dahood.cmdFrom", "above")
-    return true, "above", "commands now shoot from over them", "good"
+    Config.set("dahood.cmdFrom", "over")
+    return true, "above", "commands now shoot from straight over them", "good"
+  end })
+define({ "original", "og" }, { help = "original: commands shoot the way the ragebot is set up (Hover, Bunker and the rest)",
+  run = function()
+    Config.set("dahood.cmdFrom", "original")
+    return true, "original", "commands now use your ragebot settings", "good"
   end })
 
 define({ "revenge", "rv" }, { help = "revenge [on|off]: someone hurts you, the ragebot knocks them (no stomp; from under the floor after .under) and turns back off",
@@ -40088,7 +40127,7 @@ local function runRevive(job)
     api.setStatus("reviving: " .. who.Name .. " (buying a medkit)")
     local arrived = os.clock()
     repeat
-      api.pin("spot", pad.Head.Position + Vector3.new(0, 4, 0))
+      api.pin("spot", (DH.padUnder and DH.padUnder(pad, pad.Head)) or pad.Head.Position + Vector3.new(0, 4, 0))
       if not frame(job) then return false, "stopped" end
     until os.clock() - arrived > api.lag() + 0.06
     for _ = 1, 4 do
@@ -46670,7 +46709,7 @@ local function start()
       if supply.abort then ok = false; break end
       local head, detector = job.pad:FindFirstChild("Head"), job.pad:FindFirstChildOfClass("ClickDetector")
       if head and detector and B.alive then
-        api.pin("spot", head.Position + Vector3.new(0, 4, 0))
+        api.pin("spot", (DH.padUnder and DH.padUnder(job.pad, head)) or head.Position + Vector3.new(0, 4, 0))
         local arrived = os.clock()
         while B.alive and not supply.abort and os.clock() - arrived < api.lag() + SETTLE do task.wait() end
         if supply.abort then ok = false; break end
@@ -47738,7 +47777,7 @@ local function start()
   local LP = B.LP
   local Players = S.Players
   local map = {}
-  for id, default in pairs({ everyone = false, zone = 0, revenge = false, revengeFor = 120, bodyguard = false, bodyguardKills = 1, revengeKnock = false, cmdFrom = "above", fakeGuard = false, fakeFor = 45, aimed = false, shotAt = false }) do
+  for id, default in pairs({ everyone = false, zone = 0, revenge = false, revengeFor = 120, bodyguard = false, bodyguardKills = 1, revengeKnock = false, cmdFrom = "original", fakeGuard = false, fakeFor = 45, aimed = false, shotAt = false }) do
     Config.define("dahood." .. id, default)
     map[id] = "dahood." .. id
   end
@@ -48048,7 +48087,9 @@ local function ragebot(page)
   hunt:toggle({ id = "dahood.revenge", label = "Revenge", desc = "The game says who it was.", default = false, children = function(sub)
     sub:slider({ id = "dahood.revengeFor", label = "Revenge time", desc = "From their last hit.", min = 30, max = 3600, step = 10, default = 120, curve = 2, suffix = " s" })
   end })
-  hunt:segmented({ id = "dahood.cmdFrom", label = "Commands shoot from", tip = "Where .stomp, .bring, .weapon, Fight back and Bullet TP shoot from: over them as usual, or from under the floor they stand on (.under / .above). The ragebot itself is not changed.", options = { { "above", "Above" }, { "under", "Under" } }, default = "above", width = 210 })
+  hunt:segmented({ id = "dahood.cmdFrom", label = "Commands shoot from", tip = "Where .stomp, .bring, .weapon, Fight back and Bullet TP shoot from. Original: your ragebot settings. Above: straight over them. Under: under the floor. (.original / .above / .under)", options = { { "original", "Original" }, { "over", "Above" }, { "under", "Under" } }, default = "original", width = 280 })
+  -- ("above" is what earlier versions saved for what is now called original)
+  Config.on("dahood.cmdFrom", function(value) if value == "above" then Config.set("dahood.cmdFrom", "original") end end, true)
   hunt:toggle({ id = "dahood.fakeGuard", label = "Fake position guard", desc = "Shots leaving from far off their body: they are on a fake position, so they are left alone (even marked).", default = false, children = function(sub)
     sub:slider({ id = "dahood.fakeFor", label = "Skip for", desc = "From their last such shot.", min = 10, max = 300, step = 5, default = 45, suffix = " s" })
   end })
