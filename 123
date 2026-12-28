@@ -13215,7 +13215,7 @@ local function targets(now)
     local mine = B.LP.Character
     if mine and mine.Parent then out[mine] = "mychams" end
   end
-  if opt("chams", "on") and B.Roster and camera then
+  if Config.get("esp.enabled") and opt("chams", "on") and B.Roster and camera then
     local near, range, hideTeam = {}, opt("chams", "range"), opt("chams", "team")
     for _, entry in ipairs(B.Roster.view()) do
       local character, root = entry.character, entry.root
@@ -39546,6 +39546,15 @@ define({ "loadout", "lo" }, { help = "loadout: buy the loadout (same as the Buy 
     local ok, why = DH.supply.buyLoadout()
     return ok, ok and "buying loadout" or "loadout", why, ok and "good" or "warn"
   end })
+define({ "legit" }, { help = "legit: buy DB, Revolver, Tac, Knife, Flintlock, Rifle and Deagle in that order, and 38 rounds for each gun",
+  run = function()
+    if not (DH.supply and DH.supply.buyLegit) then return false, "legit", "supply is not ready yet" end
+    local ok, why = DH.supply.buyLegit(function(short)
+      if #short == 0 then say("legit", "all bought\nback where you were", "good")
+      else say("legit", "still missing: " .. table.concat(short, ", "), "warn") end
+    end)
+    return ok, ok and "buying legit" or "legit", why, ok and "good" or "warn"
+  end })
 define({ "ammo" }, { help = "ammo [number]: that many ammo boxes for each gun you have (no number: 5)",
   run = function(argument)
     if not (DH.supply and DH.supply.buyAmmo) then return false, "ammo", "supply is not ready yet" end
@@ -46708,12 +46717,24 @@ local function start()
     for _, job in ipairs(list) do
       if supply.abort then ok = false; break end
       local head, detector = job.pad:FindFirstChild("Head"), job.pad:FindFirstChildOfClass("ClickDetector")
-      if head and detector and B.alive then
+      if head and detector and B.alive and not (job.skip and job.skip()) then
         api.pin("spot", (DH.padUnder and DH.padUnder(job.pad, head)) or head.Position + Vector3.new(0, 4, 0))
         local arrived = os.clock()
         while B.alive and not supply.abort and os.clock() - arrived < api.lag() + SETTLE do task.wait() end
         if supply.abort then ok = false; break end
-        if job.count then
+        if job.goal then       -- (box after box until there is enough; three clicks with nothing to show for them: give up)
+          local misses = 0
+          for _ = 1, 40 do
+            local before = job.have()
+            if before >= job.goal or misses >= 3 or supply.abort or not B.alive then break end
+            fireclickdetector(detector)
+            local clicked = os.clock()
+            while os.clock() - clicked < ANSWER and job.have() <= before do task.wait() end
+            while os.clock() - clicked < CLICK_GAP do task.wait() end
+            if job.have() > before then misses = 0; supply.bought += 1 else misses += 1 end
+          end
+          if job.have() < job.goal then ok = false end
+        elseif job.count then
           for _ = 1, job.count do
             fireclickdetector(detector)
             supply.bought += 1
@@ -46742,6 +46763,47 @@ local function start()
     return ok
   end
   supply.errand = errand
+
+  -- .legit: these guns, bought in this order (it is the order they sit in your bag), then ammo for each up to LEGIT_ROUNDS rounds
+  function supply.buyLegit(finished)
+    if not free() then return false, "busy or not free to shop" end
+    local LEGIT_ROUNDS = 38
+    local deagle = "[Desert Eagle]"
+    for name, gun in pairs(api.GUN) do if gun.label == "Deagle" then deagle = name end end
+    local order = { "[Double-Barrel SG]", "[Revolver]", "[TacticalShotgun]", "[Knife]", "[Flintlock]", "[Rifle]", deagle }
+    local function plain(name) return (string.gsub(name, "[%[%]]", "")) end
+    local list, missing = {}, {}
+    for _, name in ipairs(order) do
+      if not api.myTool(name) then
+        local pad = padFor(name)
+        if pad then list[#list + 1] = { pad = pad, item = name, done = function() return api.myTool(name) ~= nil end }
+        else missing[#missing + 1] = plain(name) end
+      end
+    end
+    for _, name in ipairs(order) do
+      if name ~= "[Knife]" and api.reserve(name) < LEGIT_ROUNDS then
+        local item = string.gsub(name, "%]$", " Ammo]")
+        local pad = padFor(item)
+        if pad then
+          list[#list + 1] = { pad = pad, item = item, goal = LEGIT_ROUNDS, have = function() return api.reserve(name) end,
+            skip = function() return api.myTool(name) == nil end }
+        else missing[#missing + 1] = plain(item) end
+      end
+    end
+    if #list == 0 then
+      return false, #missing > 0 and ("no pad or not enough cash for: " .. table.concat(missing, ", ")) or "you already have all of it"
+    end
+    task.spawn(function()
+      errand(list, "legit")
+      local short = {}
+      for _, name in ipairs(order) do
+        if not api.myTool(name) then short[#short + 1] = plain(name)
+        elseif name ~= "[Knife]" and api.reserve(name) < LEGIT_ROUNDS then short[#short + 1] = plain(name) .. " ammo (" .. api.reserve(name) .. ")" end
+      end
+      if finished then finished(short) end
+    end)
+    return true, "7 weapons, " .. LEGIT_ROUNDS .. " rounds each" .. (#missing > 0 and ("\ncannot get: " .. table.concat(missing, ", ")) or "")
+  end
 
   function supply.buyLoadout()
     if not free() then return false, "busy or not free to shop" end
