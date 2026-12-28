@@ -34899,7 +34899,13 @@ local function start(hub)
       strike(player, state, me, now)
       return
     end
-    if state == "down" and (O.stomp or (job and job.player == player and (job.kind == "kill" or job.kind == "bring"))) then
+    -- protect/knock jobs never stomp (chat protect is knock-only). kill/bring still may.
+    local mayStomp = O.stomp == true
+    if job and job.player == player then
+      if job.kind == "knock" or job.label == "protect" then mayStomp = false
+      elseif job.kind == "kill" or job.kind == "bring" then mayStomp = true end
+    end
+    if state == "down" and mayStomp then
       local carrier, carried = carrierOf(player.Character)
       if carried then
         drop()
@@ -40772,21 +40778,27 @@ local function protectTick()
       local named = effects:FindFirstChild("LastDamager")
       local value = named and named.Value
       if not entry or entry.character ~= character then
-        entry = { character = character, life = life }
+        entry = { character = character, life = life, born = now }
         watchOwner[userId] = entry
       end
-      if life < entry.life - 0.5 and not entry.lossAt then
-        entry.lossAt, entry.seen = now, value
-      end
-      entry.life = life
-      if entry.lossAt then
-        local attacker = typeof(value) == "Instance" and S.Players:GetPlayerFromCharacter(value) or nil
-        if attacker and value ~= entry.seen then
-          entry.lossAt = nil
-          if now - (protectedAt[attacker.UserId] or -math.huge) > PROTECT_AGAIN then protectStart(attacker) end
-        elseif now - entry.lossAt > PROTECT_SETTLE then
-          entry.lossAt = nil
-          if attacker and protectBears(attacker, root) and now - (protectedAt[attacker.UserId] or -math.huge) > PROTECT_AGAIN then protectStart(attacker) end
+      -- first moments after we start watching a body are not a real hit (config load / respawn)
+      if entry.born and now - entry.born < 0.75 then
+        entry.life = life
+        entry.seen = value
+      else
+        if life < entry.life - 0.5 and not entry.lossAt then
+          entry.lossAt, entry.seen = now, value
+        end
+        entry.life = life
+        if entry.lossAt then
+          local attacker = typeof(value) == "Instance" and S.Players:GetPlayerFromCharacter(value) or nil
+          if attacker and value ~= entry.seen then
+            entry.lossAt = nil
+            if now - (protectedAt[attacker.UserId] or -math.huge) > PROTECT_AGAIN then protectStart(attacker) end
+          elseif now - entry.lossAt > PROTECT_SETTLE then
+            entry.lossAt = nil
+            if attacker and protectBears(attacker, root) and now - (protectedAt[attacker.UserId] or -math.huge) > PROTECT_AGAIN then protectStart(attacker) end
+          end
         end
       end
     end
@@ -40806,13 +40818,31 @@ local function protectTick()
   end
   DH.protectPending = deciding or next(protectWant) ~= nil
 end
-function chat.protectStart()
+local function reloadProtect()
   table.clear(protectList)
   local saved = Config.get("dahood.protectList")
   for _, userId in ipairs(type(saved) == "table" and saved or {}) do
     if type(userId) == "number" then protectList[#protectList + 1] = userId end
   end
+  -- drop damage baselines so a config load does not look like everyone just took a hit
+  table.clear(watchOwner)
+  table.clear(protectWant)
+  DH.protectPending = false
+end
+function chat.protectStart()
+  reloadProtect()
   B.connect(S.RunService.Heartbeat, protectTick, "dahood.protect")
+  Config.on("dahood.protectList", function() reloadProtect() end)
+  Config.on("dahood.standProtect", function(on)
+    if on ~= true then
+      table.clear(watchOwner)
+      table.clear(protectWant)
+      DH.protectPending = false
+    else
+      -- arming protect: resync list and start clean so the first tick is not a false "loss"
+      reloadProtect()
+    end
+  end)
 end
 define({ "protect" }, { help = "protect [names|off]: knock whoever hurts them (no name: the stand's owners; off: stop). No stomp",
   run = function(argument, sender)
@@ -40915,6 +40945,24 @@ local function start()
     if type(userId) == "number" then chat.controllers[userId] = true end
   end
   loadWatch()
+  -- config load/save must refresh in-memory lists; otherwise autorevive/protect keep the old session set
+  local function reloadAidLists()
+    loadWatch()
+    table.clear(chat.aidDone)
+    table.clear(chat.aidRetry)
+    if chat.aid and chat.aid.auto then
+      chat.aid.stop = true
+    end
+  end
+  Config.on("dahood.watchSave", reloadAidLists)
+  Config.on("dahood.watchRevive", reloadAidLists)
+  Config.on("dahood.watchOrder", reloadAidLists)
+  if Config.loaded and Config.loaded.connect then
+    Config.loaded:connect(function()
+      reloadAidLists()
+      if chat.protectStart and reloadProtect then reloadProtect() end
+    end)
+  end
 
   local okStand, standFault = pcall(chat.standStart)
   if not okStand then B.fault("dahood.stand", standFault) end
