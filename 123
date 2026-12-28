@@ -12408,6 +12408,7 @@ dress = function(character)
     end
   end
 end
+Self.restore = putBack
 function Self.redo()
   putBack()
   Self.body()
@@ -12675,6 +12676,172 @@ function Self.start()
 end
 end
 
+do -- 28c_avatar.lua
+-- Someone else's look, and extra hats, on your own body. Client side only: nothing is sent to the server.
+-- Swaps clothes, accessories, face and skin colour; the rig itself (body shape, animations) stays yours.
+local Config = B.Config
+local Players = B.S.Players
+local Avatar = { turn = 0, added = {}, moved = {}, painted = {} }
+B.Avatar = Avatar
+
+Config.define("self.avatar", false)
+Config.define("self.avatarName", "")
+Config.define("self.hats", false)
+Config.define("self.hatIds", "")
+
+local WORN = { Accessory = true, Shirt = true, Pants = true, ShirtGraphic = true }
+local SKIN = { Head = "HeadColor3", UpperTorso = "TorsoColor3", LowerTorso = "TorsoColor3", Torso = "TorsoColor3",
+  LeftUpperArm = "LeftArmColor3", LeftLowerArm = "LeftArmColor3", LeftHand = "LeftArmColor3", ["Left Arm"] = "LeftArmColor3",
+  RightUpperArm = "RightArmColor3", RightLowerArm = "RightArmColor3", RightHand = "RightArmColor3", ["Right Arm"] = "RightArmColor3",
+  LeftUpperLeg = "LeftLegColor3", LeftLowerLeg = "LeftLegColor3", LeftFoot = "LeftLegColor3", ["Left Leg"] = "LeftLegColor3",
+  RightUpperLeg = "RightLegColor3", RightLowerLeg = "RightLegColor3", RightFoot = "RightLegColor3", ["Right Leg"] = "RightLegColor3" }
+
+local function say(text)
+  pcall(function() B.Window.toast({ title = "Avatar", text = text, icon = "triangle-alert" }) end)
+end
+
+local function undo()
+  for _, item in ipairs(Avatar.added) do pcall(function() item:Destroy() end) end
+  for _, entry in ipairs(Avatar.moved) do
+    if entry[2].Parent then pcall(function() entry[1].Parent = entry[2] end) end
+  end
+  for _, entry in ipairs(Avatar.painted) do pcall(function() entry[1][entry[2]] = entry[3] end) end
+  table.clear(Avatar.added); table.clear(Avatar.moved); table.clear(Avatar.painted)
+end
+
+local function paint(item, key, value)
+  Avatar.painted[#Avatar.painted + 1] = { item, key, item[key] }
+  item[key] = value
+end
+
+-- Welded by hand: AddAccessory on the client leaves no weld behind.
+local function wear(character, accessory)
+  local handle = accessory:FindFirstChild("Handle")
+  if not (handle and handle:IsA("BasePart")) then accessory:Destroy(); return end
+  for _, item in ipairs(accessory:GetDescendants()) do
+    if item:IsA("LuaSourceContainer") or (item:IsA("JointInstance") and item.Name == "AccessoryWeld") then item:Destroy() end
+  end
+  local own = handle:FindFirstChildOfClass("Attachment")
+  local target, host
+  if own then
+    for _, child in ipairs(character:GetChildren()) do
+      local found = child:IsA("BasePart") and child:FindFirstChild(own.Name)
+      if found and found:IsA("Attachment") then target, host = found, child; break end
+    end
+  end
+  host = host or character:FindFirstChild("Head")
+  if not host then accessory:Destroy(); return end
+  local c0 = target and target.CFrame or CFrame.new(0, host.Size.Y / 2, 0)
+  local c1 = own and own.CFrame or CFrame.new()
+  handle.Anchored, handle.CanCollide, handle.CanQuery, handle.CanTouch, handle.Massless = false, false, false, false, true
+  handle.CFrame = host.CFrame * c0 * c1:Inverse()
+  accessory.Parent = character
+  local weld = Instance.new("Weld")
+  weld.Name = "AccessoryWeld"
+  weld.Part0, weld.Part1, weld.C0, weld.C1 = host, handle, c0, c1
+  weld.Parent = handle
+  Avatar.added[#Avatar.added + 1] = accessory
+end
+
+local function lookOf(name)
+  name = string.gsub(tostring(name), "^%s*@?(.-)%s*$", "%1")
+  if name == "" then return nil end
+  local id = tonumber(name)
+  if not id then
+    local ok, found = pcall(function() return Players:GetUserIdFromNameAsync(name) end)
+    if not ok then say("No player called " .. name .. "."); return nil end
+    id = found
+  end
+  local ok, model = pcall(function() return Players:GetCharacterAppearanceAsync(id) end)
+  if not (ok and model and #model:GetChildren() > 0) then
+    ok, model = pcall(function() return Players:CreateHumanoidModelFromUserId(id) end)
+  end
+  if not (ok and model) then say("That avatar could not be loaded."); return nil end
+  return model
+end
+
+local function hatsOf(text)
+  local out = {}
+  for id in string.gmatch(tostring(text), "%d+") do
+    if #out >= 6 then break end
+    local ok, objects = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
+    local hat = ok and objects and objects[1]
+    if hat and hat:IsA("Accessory") then out[#out + 1] = hat else say("Hat " .. id .. " is not an accessory or did not load.") end
+  end
+  return out
+end
+
+function Avatar.apply()
+  Avatar.turn += 1
+  local turn = Avatar.turn
+  task.spawn(function()
+    -- Loading yields, so fetch first and only then touch the body.
+    local model = Config.get("self.avatar") and lookOf(Config.get("self.avatarName")) or nil
+    local hats = Config.get("self.hats") and hatsOf(Config.get("self.hatIds")) or {}
+    if turn ~= Avatar.turn or not B.alive then return end
+    local character = B.LP.Character
+    if not (character and character.Parent) then return end
+    if B.Self and B.Self.restore then B.Self.restore() end
+    B.try("avatar", function()
+      undo()
+      if model then
+        for _, item in ipairs(character:GetChildren()) do
+          if WORN[item.ClassName] then
+            Avatar.moved[#Avatar.moved + 1] = { item, character }
+            item.Parent = nil
+          end
+        end
+        local colors
+        for _, item in ipairs(model:GetDescendants()) do
+          if item:IsA("Accessory") then
+            wear(character, item:Clone())
+          elseif WORN[item.ClassName] then
+            local copy = item:Clone()
+            copy.Parent = character
+            Avatar.added[#Avatar.added + 1] = copy
+          elseif item:IsA("BodyColors") then
+            colors = item
+          elseif item:IsA("Decal") and item.Name == "face" then
+            local head = character:FindFirstChild("Head")
+            local face = head and head:FindFirstChild("face")
+            if face then paint(face, "Texture", item.Texture) end
+          end
+        end
+        if colors then
+          local mine = character:FindFirstChildOfClass("BodyColors")
+          if mine then
+            for _, key in ipairs({ "HeadColor3", "TorsoColor3", "LeftArmColor3", "RightArmColor3", "LeftLegColor3", "RightLegColor3" }) do
+              paint(mine, key, colors[key])
+            end
+          end
+          for _, item in ipairs(character:GetChildren()) do
+            if item:IsA("BasePart") and SKIN[item.Name] then paint(item, "Color", colors[SKIN[item.Name]]) end
+          end
+        end
+      end
+      for _, hat in ipairs(hats) do wear(character, hat) end
+    end)
+    if B.Self and B.Self.started then B.try("self.body", B.Self.body) end
+  end)
+end
+
+function Avatar.start()
+  if Avatar.started then return end
+  Avatar.started = true
+  for _, id in ipairs({ "self.avatar", "self.avatarName", "self.hats", "self.hatIds" }) do
+    Config.on(id, function() Avatar.apply() end)
+  end
+  B.connect(B.LP.CharacterAdded, function(character)
+    table.clear(Avatar.added); table.clear(Avatar.moved); table.clear(Avatar.painted)
+    character:WaitForChild("Head", 10)
+    task.wait(1.5)
+    if Config.get("self.avatar") or Config.get("self.hats") then Avatar.apply() end
+  end, "avatar.respawn")
+  B.onUnload:connect(undo)
+  if Config.get("self.avatar") or Config.get("self.hats") then Avatar.apply() end
+end
+end
+
 do -- 28b_chams.lua
 -- ============================================================================
 --  28b chams and auras
@@ -12819,6 +12986,13 @@ local function dress(who, character)
       box.Adornee, box.ZIndex = part, 4
       box.Parent = home()
       piece.item, piece.kind = box, "box"
+    elseif style == "wireframe" and opt(who, "walls") and pcall(function()
+      local wire = Instance.new("WireframeHandleAdornment")
+      wire.Adornee, wire.AlwaysOnTop, wire.Thickness = part, true, 2
+      wire.Parent = home()
+      piece.item, piece.kind = wire, "lines"
+    end) then
+      -- drawn in update()
     elseif style == "wireframe" then
       local box = Instance.new("SelectionBox")
       box.Adornee, box.LineThickness, box.SurfaceTransparency = part, 0.025, 1
@@ -12869,6 +13043,53 @@ local function baseColor(who, character)
 end
 
 local movers, places = {}, {}
+
+-- Through walls the engine only draws a Highlight (flat fill and edge), so each style gets its own fill, edge and motion.
+-- Returns fill colour, fill strength 0..1, edge colour, edge strength 0..1.
+local WHITE = Color3.new(1, 1, 1)
+local WALLS = {
+  original = function(c) return c, 0.55, c, 0.6 end,
+  neon = function(c) return c:Lerp(WHITE, 0.12), 0.85, c:Lerp(WHITE, 0.75), 1 end,
+  forcefield = function(c, t) return c, 0.12 + 0.3 * (0.5 + 0.5 * math.sin(t * 3)), c, 1 end,
+  flat = function(c) return c, 1, c, 0 end,
+  glass = function(c) return c:Lerp(WHITE, 0.45), 0.2, WHITE, 0.6 end,
+  crystal = function(c, t) return c:Lerp(WHITE, 0.25 + 0.35 * (0.5 + 0.5 * math.sin(t * 2.2))), 0.55, WHITE, 1 end,
+  chrome = function(c, t, own)
+    local shine = 0.5 + 0.5 * math.sin(t * 2.6)
+    return own and Color3.fromRGB(105, 112, 122):Lerp(Color3.fromRGB(240, 245, 255), shine) or c:Lerp(WHITE, shine), 0.9, Color3.fromRGB(35, 38, 45), 1
+  end,
+  gold = function(c) return c, 0.8, Color3.fromRGB(105, 60, 0), 1 end,
+  ice = function(c, _, own) return own and c:Lerp(Color3.fromRGB(190, 235, 255), 0.7) or c, 0.5, Color3.fromRGB(235, 250, 255), 1 end,
+  lava = function(c, t, own)
+    local heat = math.clamp(0.5 + math.noise(t * 2.4, 0.5) * 1.3, 0, 1)
+    return own and Color3.fromRGB(215, 35, 0):Lerp(Color3.fromRGB(255, 175, 0), heat) or c, 0.85, Color3.fromRGB(65, 0, 0), 1
+  end,
+  ghost = function(c, t) return c:Lerp(WHITE, 0.55), 0.1 + 0.2 * (0.5 + 0.5 * math.sin(t * 1.6)), c, 0 end,
+  hologram = function(c, t)
+    local flicker = math.noise(t * 14, 3.7) > 0.22 and 0.08 or (0.3 + 0.15 * math.sin(t * 7))
+    local lit = c:Lerp(Color3.fromRGB(60, 230, 255), 0.45)
+    return lit, flicker, lit, 0.9
+  end,
+  wireframe = function(c) return c, 0, c, 0 end,
+  boxes = function(c) return c, 0, c, 0 end,
+}
+
+-- A part's twelve edges. Colour and transparency only apply when the lines are drawn, so redraw on any change.
+local function lines(piece, size, color, clear)
+  local key = string.format("%s %d %.1f %.1f %.1f", color:ToHex(), math.floor(clear * 20), size.X, size.Y, size.Z)
+  if piece.drawn == key then return end
+  piece.drawn = key
+  local h = size * 0.52
+  local c = {}
+  for i = 0, 7 do
+    c[i] = Vector3.new(i % 2 == 0 and -h.X or h.X, math.floor(i / 2) % 2 == 0 and -h.Y or h.Y, i < 4 and -h.Z or h.Z)
+  end
+  piece.item:Clear()
+  piece.item.Color3, piece.item.Transparency = color, clear
+  piece.item:AddLines({ c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[0], c[2], c[1], c[3], c[4], c[6], c[5], c[7],
+    c[0], c[4], c[1], c[5], c[2], c[6], c[3], c[7] })
+end
+
 local function update(character, state, now)
   local who, style = state.who, state.style
   local root = character:FindFirstChild("HumanoidRootPart")
@@ -12898,6 +13119,9 @@ local function update(character, state, now)
         item.Color3, item.Size = color, part.Size * 1.03 * grow
         item.Transparency = hidden and 1 or 1 - opacity * 0.75 * show
         item.AlwaysOnTop = opt(who, "walls")
+        item.Visible = part.LocalTransparencyModifier < 0.9
+      elseif piece.kind == "lines" then
+        lines(piece, part.Size * grow, color, hidden and 1 or 1 - opacity * show)
         item.Visible = part.LocalTransparencyModifier < 0.9
       else
         item.Color3, item.Transparency = color, hidden and 1 or 1 - opacity * show
@@ -12929,12 +13153,6 @@ local function update(character, state, now)
   -- NOTE: Adornee = character always wraps Tools. When tool is off, use a body-only proxy.
   local outline, walls = opt(who, "outline"), opt(who, "walls")
   local includeTool = opt(who, "tool") == true
-  local WALL = {
-    original = { 1.00, 0.40 }, neon = { 0.95, 0.20 }, forcefield = { 0.38, 0.00 }, flat = { 0.90, 0.45 },
-    glass = { 0.32, 0.20 }, crystal = { 0.48, 0.12 }, chrome = { 0.62, 0.05 }, gold = { 0.82, 0.22 },
-    ice = { 0.42, 0.28 }, lava = { 0.88, 0.30 }, ghost = { 0.26, 0.50 }, hologram = { 0.40, 0.08 },
-    wireframe = { 0.00, 0.00 }, boxes = { 0.00, 1.00 },
-  }
   if style == "original" or outline or walls or style == "wireframe" then
     local mark = state.highlight
     if not (mark and mark.Parent) then
@@ -12943,20 +13161,24 @@ local function update(character, state, now)
       state.highlight = mark
     end
     local color, show = paint(who, base, 0.55, now, 1)
-    if includeTool then
+    -- Through walls goes on the body itself: the stand-in proxy did not show through the map.
+    if includeTool or walls then
       mark.Adornee = character
     else
       mark.Adornee = ensureBodyProxy(state, who, character)
     end
     mark.DepthMode = walls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
     mark.FillColor = color
-    local wallFill, wallLine = 0.85, 0.30
-    local profile = WALL[style]
-    if profile then wallFill, wallLine = profile[1], profile[2] end
     if walls then
-      mark.FillTransparency = 1 - opacity * show * wallFill
-      mark.OutlineColor = outline and opt(who, "outlineColor") or color
-      mark.OutlineTransparency = outline and 0 or wallLine
+      local own = opt(who, "source") == "picked" and opt(who, "effect") == "none"
+      local fill, strength, edge, edgeStrength = (WALLS[style] or WALLS.original)(color, now, own)
+      mark.FillColor = fill
+      mark.FillTransparency = 1 - math.clamp(opacity * show * strength * 1.15, 0, 1)
+      -- Outline off: no edge. A non-white outline colour replaces the style's own edge.
+      local custom = opt(who, "outlineColor")
+      local picked = outline and custom ~= WHITE
+      mark.OutlineColor = picked and custom or edge
+      mark.OutlineTransparency = not outline and 1 or picked and 0 or 1 - edgeStrength
     elseif style == "original" then
       mark.FillTransparency = 1 - opacity * show
       mark.OutlineColor = outline and opt(who, "outlineColor") or color
@@ -13774,6 +13996,7 @@ end
 B.pages[#B.pages + 1] = function()
   Esp.start(); World.start()
   if B.Self then B.Self.start() end
+  if B.Avatar then B.Avatar.start() end
   if B.Chams then B.Chams.start() end
   if B.Sky then B.Sky.start() end
   Window.page({ id = "visuals", title = "Visuals", icon = "eye", group = GROUP, order = 220, build = function(page)
@@ -13892,6 +14115,12 @@ B.pages[#B.pages + 1] = function()
     skyBox:toggle({ id = "sky.no3d", label = "3D off", desc = "Draws no world: menus only. For leaving a farm on." })
 
     local you = page:section({ title = "You", icon = "user", column = 2, weight = 5 })
+    you:toggle({ id = "self.avatar", label = "Custom avatar", desc = "Look like any player. Only you see it.", children = function(sub)
+      sub:input({ id = "self.avatarName", label = "Username or ID", placeholder = "builderman", width = 170 })
+    end })
+    you:toggle({ id = "self.hats", label = "Extra hats", desc = "Add up to 6 accessories. Only you see them.", children = function(sub)
+      sub:input({ id = "self.hatIds", label = "Hat IDs", placeholder = "id, id, id", width = 170 })
+    end })
     you:toggle({ id = "self.headless", label = "Headless", desc = "Only you see it." })
     you:toggle({ id = "self.korblox", label = "Korblox leg", desc = "Only you see it." })
     you:dropdown({ id = "self.material", label = "Body material", tip = "What your body looks made of.", options = { { "off", "Off" }, { "forcefield", "Force field" }, { "neon", "Neon" },
@@ -29308,6 +29537,22 @@ local GUNS = {
   { name = "[Glock]", label = "Glock", damage = 39.5, cooldown = 0.6, range = 200, queue = 1, slow = true },
   { name = "[Silencer]", label = "Silencer", damage = 32, cooldown = 0.44, range = 200, queue = 1, slow = true },
 }
+-- Deagle. The numbers are starting guesses (the gun's own Damage, ShootingCooldown, Range and MaxAmmo are
+-- read off the tool once you hold it). Its exact name is taken from the game if it can be seen.
+do
+  local name
+  local function read(text)
+    local inner = string.match(text, "%[([^%[%]]*[Ee]agle[^%[%]]*)%]")
+    if inner and not string.find(inner, "Ammo", 1, true) then name = "[" .. inner .. "]" end
+  end
+  local ignored = workspace:FindFirstChild("Ignored")
+  if ignored and ignored:FindFirstChild("Shop") then
+    for _, item in ipairs(workspace:GetDescendants()) do
+      if item:IsA("Model") or item:IsA("Tool") then read(item.Name); if name then break end end
+    end
+  end
+  GUNS[#GUNS + 1] = { name = name or "[Desert Eagle]", label = "Deagle", damage = 70, cooldown = 0.75, range = 200, queue = 1, slow = true, reload = 1.57, mag = 6 }
+end
 local GUN = {}
 for _, gun in ipairs(GUNS) do GUN[gun.name] = gun end
 
@@ -29914,7 +30159,8 @@ local function start(hub)
     arrive = ARRIVE, seen = 0.05, shieldLead = 0.1, margin = RATE_MARGIN, switchWait = SWITCH_GAP, stomp = true, stompUp = 3.5, stompEvery = STOMP_MISS,
     autoGuns = true, autoAmmo = true, autoArmor = true, armorBelow = 100, bait = true, flak = true, lure = true, ambush = true,
     motion = "jitter", motionSpeed = 6, motionSize = 4, wait = "void", cloud = 150, mags = 3, reloadBelow = 100, view = "auto", hudStatus = true, hudFeed = true,
-    hudHits = true, tracers = true, tracerLife = 0.35, fire = "fastest", finish = "above", ghost = true, ghostSpeed = 24, ghostAlpha = 0, ghostReturn = "ghost", ghostFly = false, ghostMatch = true,
+    hudHits = true, tracers = true, tracerLife = 0.35, tracerStyle = "laser", tracerWidth = 4, tracerTwo = false, tracerEnd = Color3.fromRGB(255, 190, 70),
+    tracerOutline = false, tracerOutlineColor = Color3.fromRGB(0, 0, 0), fire = "fastest", finish = "above", ghost = true, ghostSpeed = 24, ghostAlpha = 0, ghostReturn = "ghost", ghostFly = false, ghostMatch = true,
     tint = false, guns = { "[Rifle]", "[AUG]" }, tracerColor = Color3.fromRGB(255, 45, 45), tintColor = Color3.fromRGB(255, 120, 120),
     speed = false, speedValue = 60, speedWalls = true, jump = false, jumpValue = 75, airJump = false, place = "", frenzy = true,
     voidRoam = true, back = false, cross = true, pounce = true, padTrap = true,
@@ -30065,24 +30311,69 @@ local function start(hub)
       end, function() if row.Parent then row:Destroy() end end)
     end)
   end
+  -- One tracer drawer for your shots and theirs. Everything sits under one part,
+  -- so destroying it removes the beams and attachments together.
+  B.drawTracer = function(parent, name, from, to, look)
+    local length = (to - from).Magnitude
+    if length < 0.05 or length > 5000 then return end
+    local plain = look.style == "solid"
+    local width = math.clamp(look.width or 4, 1, 12) * 0.06
+    local part = Instance.new("Part")
+    part.Name = name
+    part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = true, false, false, false, false
+    part.Material = Enum.Material.Neon
+    part.Color = look.color
+    part.Size = plain and Vector3.new(width * 0.4, width * 0.4, length) or Vector3.new(0.05, 0.05, 0.05)
+    part.Transparency = plain and 0.15 or 1
+    part.CFrame = CFrame.lookAt((from + to) * 0.5, to)
+    local first = Instance.new("Attachment")
+    local last = Instance.new("Attachment")
+    first.Position = part.CFrame:PointToObjectSpace(from)
+    last.Position = part.CFrame:PointToObjectSpace(to)
+    first.Parent, last.Parent = part, part
+    local beams = {}
+    local function beam(color, thick, alpha)
+      local b = Instance.new("Beam")
+      b.Attachment0, b.Attachment1 = first, last
+      b.FaceCamera, b.Segments = true, 1
+      b.Width0, b.Width1 = thick, thick
+      b.Color = color
+      b.Transparency = NumberSequence.new(alpha)
+      b.Parent = part
+      beams[#beams + 1] = { b, alpha }
+      return b
+    end
+    if look.outline then
+      local edge = beam(ColorSequence.new(look.outline), width * (plain and 0.8 or 1.6), 0.25)
+      edge.LightEmission, edge.LightInfluence, edge.ZOffset = 0, 0, -0.1
+    end
+    if not plain then
+      local b = beam(ColorSequence.new(look.color, look.color2 or look.color), width, 0.05)
+      b.LightInfluence = 0
+      if look.style == "light" then
+        b.Texture = "http://www.roblox.com/asset/?id=2382169232"
+        b.TextureMode, b.TextureLength, b.TextureSpeed, b.LightEmission = Enum.TextureMode.Wrap, 15, 2, 1
+      elseif look.style == "flow" then
+        b.Texture = "rbxassetid://12788927812"
+        b.TextureSpeed, b.LightEmission, b.Brightness = 2.5, 1, 5
+      else
+        b.Texture = "rbxassetid://12781800668"
+        b.TextureLength, b.TextureSpeed, b.LightEmission, b.Brightness = 2, 1.5, 1, 2.5
+      end
+    end
+    part.Parent = parent
+    B.Motion.tween(math.max(look.life, 0.05), B.Motion.ease.linear, function(p)
+      if not part.Parent then return end
+      local fade = p * p
+      if plain then part.Transparency = 0.15 + 0.85 * fade end
+      for _, entry in ipairs(beams) do entry[1].Transparency = NumberSequence.new(entry[2] + (1 - entry[2]) * fade) end
+    end, function() part:Destroy() end)
+  end
   local function tracer(from, to)
     if not (folder and folder.Parent) then return end
-    local length = (to - from).Magnitude
-    if length < 0.05 then return end
-    local beam = Instance.new("Part")
-    beam.Name = "Tracer"
-    beam.Anchored, beam.CanCollide, beam.CanQuery, beam.CanTouch, beam.CastShadow = true, false, false, false, false
-    beam.Material = Enum.Material.Neon
-    beam.Color = typeof(Config.get("dahood.tracerColor")) == "Color3" and Config.get("dahood.tracerColor") or O.tracerColor
-    beam.Size = Vector3.new(0.09, 0.09, length)
-    beam.CFrame = CFrame.lookAt((from + to) * 0.5, to)
-    beam.Parent = folder
-    Motion.tween(math.max(O.tracerLife, 0.05), Motion.ease.linear, function(p)
-      if beam.Parent then
-        beam.Color = typeof(Config.get("dahood.tracerColor")) == "Color3" and Config.get("dahood.tracerColor") or O.tracerColor
-        beam.Transparency = 0.15 + 0.85 * p
-      end
-    end, function() beam:Destroy() end)
+    local color = typeof(Config.get("dahood.tracerColor")) == "Color3" and Config.get("dahood.tracerColor") or O.tracerColor
+    B.drawTracer(folder, "Tracer", from, to, { style = O.tracerStyle, width = O.tracerWidth, life = O.tracerLife, color = color,
+      color2 = O.tracerTwo and O.tracerEnd or nil, outline = O.tracerOutline and O.tracerOutlineColor or nil })
   end
   local function paintTint()
     if not tint then return end
@@ -31782,7 +32073,23 @@ local function start(hub)
         if O.shopSafe > 0 and (not clearDistance or distance < clearDistance) and not side.camped(head) then clear, clearDistance = pad, distance end
       end
     end
-    return clear or safe or best
+    local pick = clear or safe or best
+    if not pick and string.find(item, "agle", 1, true) then
+      side.hidden = side.hidden or {}
+      local kept = side.hidden[item]
+      if not kept or (not (kept.pad and kept.pad.Parent) and os.clock() - kept.at > 30) then
+        kept = { at = os.clock() }
+        for _, model in ipairs(workspace:GetDescendants()) do
+          if model:IsA("Model") and string.find(model.Name, needle, 1, true) and model:FindFirstChild("Head") and model:FindFirstChildOfClass("ClickDetector") then
+            kept.pad = model
+            break
+          end
+        end
+        side.hidden[item] = kept
+      end
+      pick = kept.pad
+    end
+    return pick
   end
   DH.findPad = findPad
   local function buy(pad, label, arrived)
@@ -37166,7 +37473,13 @@ local function displayPage(hub)
 
     local shots = page:section({ title = "Shot effects", icon = "zap" })
     shots:toggle({ id = "dahood.tracers", label = "Bullet tracers", tip = "Draws a line for every shot you fire.", default = true, children = function(sub)
+      sub:segmented({ id = "dahood.tracerStyle", label = "Style", tip = "What your tracers look like.", options = { { "laser", "Laser" }, { "light", "Light" }, { "flow", "Flow" }, { "solid", "Solid" } }, default = "laser" })
       sub:color({ id = "dahood.tracerColor", label = "Colour", tip = "The tracer's colour.", default = Color3.fromRGB(255, 45, 45) })
+      sub:toggle({ id = "dahood.tracerTwo", label = "Gradient", desc = "Blends into a second colour (not on Solid).", default = false })
+      sub:color({ id = "dahood.tracerEnd", label = "Second colour", tip = "The colour at the far end.", default = Color3.fromRGB(255, 190, 70) })
+      sub:slider({ id = "dahood.tracerWidth", label = "Thickness", tip = "How thick tracers are, yours and theirs.", min = 1, max = 12, step = 1, default = 4 })
+      sub:toggle({ id = "dahood.tracerOutline", label = "Outline", desc = "An edge round tracers, yours and theirs.", default = false })
+      sub:color({ id = "dahood.tracerOutlineColor", label = "Outline colour", tip = "The edge colour.", default = Color3.fromRGB(0, 0, 0) })
       sub:slider({ id = "dahood.tracerLife", label = "Stay for", tip = "How long a tracer stays.", min = 0.05, max = 5, step = 0.05, default = 0.35, suffix = " s" })
     end })
     shots:toggle({ id = "dahood.tint", label = "World tint", desc = "Only while it runs.", default = false, children = function(sub)
@@ -43860,7 +44173,7 @@ local function start()
   local Players = S.Players
   local O
   local map = {}
-  for id, default in pairs({ theirTracers = false, theirTracerColor = Color3.fromRGB(255, 196, 64), theirTracerLife = 0.6, noFlash = false, antiSit = false }) do
+  for id, default in pairs({ theirTracers = false, theirTracerColor = Color3.fromRGB(255, 196, 64), theirTracerLife = 0.6, theirTracerStyle = "laser", theirTracerTwo = false, theirTracerEnd = Color3.fromRGB(255, 90, 40), noFlash = false, antiSit = false }) do
     Config.define("dahood." .. id, default)
     map[id] = "dahood." .. id
   end
@@ -43878,20 +44191,10 @@ local function start()
   end
   local function draw(from, to)
     local folder = api.folder
-    if not (folder and folder.Parent) then return end
-    local length = (to - from).Magnitude
-    if length < 0.05 or length > 5000 then return end
-    local beam = Instance.new("Part")
-    beam.Name = "TheirTracer"
-    beam.Anchored, beam.CanCollide, beam.CanQuery, beam.CanTouch, beam.CastShadow = true, false, false, false, false
-    beam.Material = Enum.Material.Neon
-    beam.Color = O.theirTracerColor
-    beam.Size = Vector3.new(0.07, 0.07, length)
-    beam.CFrame = CFrame.lookAt((from + to) * 0.5, to)
-    beam.Parent = folder
-    B.Motion.tween(math.max(O.theirTracerLife, 0.05), B.Motion.ease.linear, function(p)
-      if beam.Parent then beam.Transparency = 0.2 + 0.8 * p end
-    end, function() beam:Destroy() end)
+    if not (folder and folder.Parent and B.drawTracer) then return end
+    B.drawTracer(folder, "TheirTracer", from, to, { style = O.theirTracerStyle, width = Config.get("dahood.tracerWidth"), life = O.theirTracerLife,
+      color = O.theirTracerColor, color2 = O.theirTracerTwo and O.theirTracerEnd or nil,
+      outline = Config.get("dahood.tracerOutline") and Config.get("dahood.tracerOutlineColor") or nil })
   end
 
   local remote = api.mainEvent()
@@ -43967,6 +44270,9 @@ end
 local function display(page)
   local box = page:section({ title = "Their shots", icon = "radar", desc = "Every shot the server takes reaches you: who, from where, at what." })
   box:toggle({ id = "dahood.theirTracers", label = "Their tracers", desc = "Draws other players' shots, misses too.", default = false, children = function(sub)
+    sub:segmented({ id = "dahood.theirTracerStyle", label = "Style", tip = "What their tracers look like.", options = { { "laser", "Laser" }, { "light", "Light" }, { "flow", "Flow" }, { "solid", "Solid" } }, default = "laser" })
+    sub:toggle({ id = "dahood.theirTracerTwo", label = "Gradient", desc = "Blends into a second colour (not on Solid).", default = false })
+    sub:color({ id = "dahood.theirTracerEnd", label = "Second colour", tip = "The colour at the far end.", default = Color3.fromRGB(255, 90, 40) })
     sub:color({ id = "dahood.theirTracerColor", label = "Colour", tip = "The colour of their tracers.", default = Color3.fromRGB(255, 196, 64) })
     sub:slider({ id = "dahood.theirTracerLife", label = "Stay for", tip = "How long their tracers stay.", min = 0.1, max = 5, step = 0.05, default = 0.6, suffix = " s" })
   end })
