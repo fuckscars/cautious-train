@@ -2269,7 +2269,8 @@ local SOUND_WAS = { ["dahood.hitSound"] = "rbx:gamesense", ["dahood.headSound"] 
 -- lists you built up (not switches): they carry over between runs
 local KEPT = {}
 for _, id in ipairs({ "players.friends", "players.targets", "players.hidden", "dahood.crewTarget", "dahood.crewWhite",
-  "dahood.chatControllers", "dahood.standOwners", "dahood.protectList", "dahood.skins", "dahood.emotes" }) do KEPT[id] = true end
+  "dahood.chatControllers", "dahood.standOwners", "dahood.protectList", "dahood.watchSave", "dahood.watchRevive", "dahood.watchOrder",
+  "dahood.skins", "dahood.emotes" }) do KEPT[id] = true end
 -- a config saved before this update did not write switches that were on by default: they were on
 local function upgrade(data)
   if data.v or not data.full then return data end
@@ -40372,6 +40373,47 @@ chat.aidDone = {}
 chat.aidRetry = {}
 local RETRY_AFTER = 3
 
+local function saveWatch()
+  local save, revive = {}, {}
+  for userId in pairs(chat.watch.save) do
+    if type(userId) == "number" then save[#save + 1] = userId end
+  end
+  for userId in pairs(chat.watch.revive) do
+    if type(userId) == "number" then revive[#revive + 1] = userId end
+  end
+  local order = {}
+  for _, userId in ipairs(chat.watchOrder or {}) do
+    if type(userId) == "number" then order[#order + 1] = userId end
+  end
+  Config.set("dahood.watchSave", save)
+  Config.set("dahood.watchRevive", revive)
+  Config.set("dahood.watchOrder", order)
+end
+
+local function loadWatch()
+  table.clear(chat.watch.save)
+  table.clear(chat.watch.revive)
+  table.clear(chat.watchOrder)
+  for _, userId in ipairs(Config.get("dahood.watchSave") or {}) do
+    if type(userId) == "number" then chat.watch.save[userId] = true end
+  end
+  for _, userId in ipairs(Config.get("dahood.watchRevive") or {}) do
+    if type(userId) == "number" then chat.watch.revive[userId] = true end
+  end
+  for _, userId in ipairs(Config.get("dahood.watchOrder") or {}) do
+    if type(userId) == "number" and (chat.watch.save[userId] or chat.watch.revive[userId])
+      and not table.find(chat.watchOrder, userId) then
+      chat.watchOrder[#chat.watchOrder + 1] = userId
+    end
+  end
+  for userId in pairs(chat.watch.save) do
+    if not table.find(chat.watchOrder, userId) then chat.watchOrder[#chat.watchOrder + 1] = userId end
+  end
+  for userId in pairs(chat.watch.revive) do
+    if not table.find(chat.watchOrder, userId) then chat.watchOrder[#chat.watchOrder + 1] = userId end
+  end
+end
+
 local function onList(kind, userId) return chat.watch[kind][userId] == true end
 local function listNames(kind)
   local out = {}
@@ -40467,7 +40509,10 @@ local function watchAdd(kind, label)
       end
     end
     local lines = {}
-    if #added > 0 then lines[#lines + 1] = (kind == "save" and "saving: " or "reviving: ") .. table.concat(added, ", ") end
+    if #added > 0 then
+      saveWatch()
+      lines[#lines + 1] = (kind == "save" and "saving: " or "reviving: ") .. table.concat(added, ", ")
+    end
     if #already > 0 then lines[#lines + 1] = "already on it: " .. table.concat(already, ", ") end
     if #missed > 0 then lines[#lines + 1] = "no match: " .. table.concat(missed, ", ") end
     lines[#lines + 1] = "list: " .. table.concat(listNames(kind), ", ")
@@ -40503,6 +40548,7 @@ local function watchRemove(kind, label)
     end
     if lower(argument) == "" and chat.aid and chat.aid.kind == kind then chat.aid.stop = true; stopping = true end
     if #names == 0 and not stopping then return false, label, "they were not on the " .. kind .. " list" end
+    saveWatch()
     local text = (#names > 0 and ("off the " .. kind .. " list: " .. table.concat(names, ", ")) or "")
     if stopping then text = text .. (text ~= "" and "\n" or "") .. "stopping..." end
     return true, label, text, "good"
@@ -40858,6 +40904,9 @@ local function start()
   Config.define("dahood.standOwners", {})
   Config.define("dahood.standProtect", false)
   Config.define("dahood.protectList", {})
+  Config.define("dahood.watchSave", {})
+  Config.define("dahood.watchRevive", {})
+  Config.define("dahood.watchOrder", {})
   Config.define("dahood.unknock", true)
   chat.options = Config.mirror({ on = "dahood.chatCmds", notes = "dahood.chatNotes", noteTime = "dahood.chatNoteTime", control = "dahood.chatControl" })
   chat.onControllers = B.Signal.new()
@@ -40865,6 +40914,7 @@ local function start()
   for _, userId in ipairs(Config.get("dahood.chatControllers") or {}) do
     if type(userId) == "number" then chat.controllers[userId] = true end
   end
+  loadWatch()
 
   local okStand, standFault = pcall(chat.standStart)
   if not okStand then B.fault("dahood.stand", standFault) end
