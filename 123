@@ -39065,7 +39065,25 @@ end
 
 -- ---- the commands ----
 local commands, order = {}, {}
+function chat.lift()
+  if not (DH.hiding and DH.hide and (Config.get("dahood.hide") or Config.get("dahood.unsync"))) then return end
+  chat.rehide, chat.idleAt = true, nil
+  DH.hide(false) -- the toggle stays on: this is only a step out
+end
+function chat.rehideTick()
+  if not chat.rehide then return end
+  if not (Config.get("dahood.hide") or Config.get("dahood.unsync")) or DH.hiding then chat.rehide = nil; return end
+  local busy = chat.aid or DH.job or DH.protectPending or DH.errand or DH.flinging or chat.buying
+    or (DH.supply and DH.supply.busy) or (chat.stompAll and chat.stompAll.running)
+  if busy or not B.alive then chat.idleAt = nil; return end
+  chat.idleAt = chat.idleAt or os.clock()
+  if os.clock() - chat.idleAt > 1 then
+    chat.rehide = nil
+    DH.hide(true)
+  end
+end
 local function cmdJob(kind, player, opts)
+  chat.lift()
   opts = opts or {}
   if opts.under == nil and Config.get("dahood.cmdFrom") == "under" then opts.under = true end
   return DH.runJob(kind, player, opts)
@@ -39387,6 +39405,7 @@ define({ "buy" }, { help = "buy <item> [number]: buy it and come back (" .. "buy
     local api, supply = DH.api, DH.supply
     if not (api and supply and supply.errand and supply.free and DH.findPad) then return false, "buy", "the shop code is not ready yet" end
     if chat.buying then return false, "buy", "already buying " .. chat.buying end
+    chat.lift()
     if not supply.free() then return false, "buy", "your body is busy (ragebot, void, a run, a save) or not ready" end
     local root = B.root()
     local pad = DH.findPad(item, root and root.Position)
@@ -39550,12 +39569,14 @@ define({ "rb", "ragebot" }, { ctl = true, help = "rb [on|off]: the ragebot (no w
 define({ "loadout", "lo" }, { help = "loadout: buy the loadout (same as the Buy loadout button)",
   run = function()
     if not (DH.supply and DH.supply.buyLoadout) then return false, "loadout", "supply is not ready yet" end
+    chat.lift()
     local ok, why = DH.supply.buyLoadout()
     return ok, ok and "buying loadout" or "loadout", why, ok and "good" or "warn"
   end })
 define({ "legit" }, { help = "legit: buy DB, Revolver, Tac, Knife, Flintlock, Rifle and Deagle in that order, and 38 rounds for each gun",
   run = function()
     if not (DH.supply and DH.supply.buyLegit) then return false, "legit", "supply is not ready yet" end
+    chat.lift()
     local ok, why = DH.supply.buyLegit(function(short)
       if #short == 0 then say("legit", "all bought\nback where you were", "good")
       else say("legit", "still missing: " .. table.concat(short, ", "), "warn") end
@@ -39565,6 +39586,7 @@ define({ "legit" }, { help = "legit: buy DB, Revolver, Tac, Knife, Flintlock, Ri
 define({ "ammo" }, { help = "ammo [number]: that many ammo boxes for each gun you have (no number: 5)",
   run = function(argument)
     if not (DH.supply and DH.supply.buyAmmo) then return false, "ammo", "supply is not ready yet" end
+    chat.lift()
     local n = tonumber(string.match(argument or "", "%d+")) or 5
     local ok, why = DH.supply.buyAmmo(n)
     return ok, ok and "buying ammo" or "ammo", why, ok and "good" or "warn"
@@ -39573,6 +39595,7 @@ define({ "ammo" }, { help = "ammo [number]: that many ammo boxes for each gun yo
 define({ "food" }, { help = "food [number]: buy a Hamburger, Chicken and Pizza (number: that many of each)",
   run = function(argument)
     if not (DH.supply and DH.supply.buyFood) then return false, "food", "supply is not ready yet" end
+    chat.lift()
     local n = tonumber(string.match(argument or "", "%d+")) or 1
     local ok, why = DH.supply.buyFood(n)
     return ok, ok and "buying food" or "food", why, ok and "good" or "warn"
@@ -39609,6 +39632,7 @@ define({ "stop" }, { ctl = true, help = "stop: stop every task (ragebot, void, c
     if chat.troll then chat.troll.stop = true; stopped[#stopped + 1] = "troll" end
     if chat.stompAll and chat.stompAll.running then chat.stompAll.stop = true; stopped[#stopped + 1] = chat.stompAll.label or "stomp all" end
     if Config.get("dahood.on") or DH.on then Config.set("dahood.on", false); DH.gunsAway(); stopped[#stopped + 1] = "ragebot" end
+    chat.rehide = nil
     if Config.get("dahood.hide") or DH.hiding then Config.set("dahood.hide", false); stopped[#stopped + 1] = "void" end
     if Config.get("dahood.unsync") then Config.set("dahood.unsync", false); stopped[#stopped + 1] = "desync" end
     if Config.get("dahood.cash") or DH.farming then Config.set("dahood.cash", false); DH.farming = false; stopped[#stopped + 1] = "cash" end
@@ -40313,7 +40337,186 @@ local function runSaveRevive(job)
   return true, describe(job.player) .. " saved, not revived: " .. tostring(why)
 end
 
+-- the cart is not a tool: buying it drops one on the map, and walking up behind it takes hold
+local function boxOf(item)
+  if item:IsA("BasePart") then return item.CFrame, item.Size end
+  local ok, frameOf, size = pcall(function() return item:GetBoundingBox() end)
+  if ok then return frameOf, size end
+  return nil
+end
+local function cartPos(item)
+  local frameOf = boxOf(item)
+  return frameOf and frameOf.Position or nil
+end
+local function driverSeat(cart) return cart:FindFirstChildWhichIsA("VehicleSeat", true) end
+local function carts()
+  local out = {}
+  local folder = workspace:FindFirstChild("OldVehicles")
+  if folder then
+    for _, item in ipairs(folder:GetChildren()) do
+      if item:IsA("Model") and driverSeat(item) then out[#out + 1] = item end
+    end
+  end
+  return out
+end
+-- yours by name first; else a free one that appeared or moved when you paid; else (near) the closest free one
+local function findCart(was, from, near)
+  local best, bestScore
+  for _, item in ipairs(carts()) do
+    local seat = driverSeat(item)
+    local free = seat.Occupant == nil or seat.Occupant == B.humanoid()
+    local own = item.Name == B.LP.Name .. "BIKE" or item.Name == B.LP.DisplayName .. "BIKE"
+    local away = (seat.Position - from).Magnitude
+    local changed = was and (not was[item] or (seat.Position - was[item]).Magnitude > 4)
+    if free and (own or changed or (near and away < near)) then
+      local worth = (own and 100000 or 0) + (changed and 10000 or 0) - away
+      if not bestScore or worth > bestScore then best, bestScore = item, worth end
+    end
+  end
+  return best
+end
+local function inCart(player)
+  local character = player.Character
+  local root = character and character:FindFirstChild("HumanoidRootPart")
+  local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+  if not (root and humanoid) then return false end
+  return humanoid.Sit or humanoid.SeatPart ~= nil or root.AssemblyRootPart ~= root
+end
+local function flat(v)
+  v = Vector3.new(v.X, 0, v.Z)
+  return v.Magnitude > 0.05 and v.Unit or Vector3.new(0, 0, -1)
+end
+local function runCart(job)
+  local api, who = DH.api, job.player
+  B.seatAllowed = true -- anti sit stands aside until this is over
+  local cart = findCart(nil, B.root().Position) -- yours, if it is already out
+  if not cart then
+    local pad = padWith({ "cart" })
+    if not pad then return false, "could not find a food cart pad in the shop" end
+    local price = tonumber((string.gsub(string.match(pad.Name, "%$([%d,]+)") or "0", ",", ""))) or 0
+    if price > api.cash() then return false, "the cart is $" .. price .. " and you have less" end
+    local detector = pad:FindFirstChildOfClass("ClickDetector")
+    api.setStatus("tp: buying a cart")
+    local arrived = os.clock()
+    repeat
+      api.pin("spot", (DH.padUnder and DH.padUnder(pad, pad.Head)) or pad.Head.Position + Vector3.new(0, 4, 0))
+      if not frame(job) then return false, "stopped" end
+    until os.clock() - arrived > api.lag() + 0.06
+    local was = {}
+    for _, item in ipairs(carts()) do was[item] = driverSeat(item).Position end
+    local before = api.cash()
+    fireclickdetector(detector)
+    local clicked = os.clock()
+    while os.clock() - clicked < 3 and not cart do
+      if not frame(job) then return false, "stopped" end
+      cart = findCart(was, pad.Head.Position)
+    end
+    cart = cart or findCart(was, pad.Head.Position, 80)
+    if not cart then
+      return false, (api.cash() < before and "bought a cart but could not find it" or "the pad did not sell a cart")
+        .. " (" .. #carts() .. " carts out)"
+    end
+  end
+
+  -- sit in it: go behind the seat and walk in, the way you would by hand
+  local seat = driverSeat(cart)
+  local function holding()
+    local humanoid = B.humanoid()
+    return humanoid ~= nil and humanoid.SeatPart == seat
+  end
+  api.setStatus("tp: taking the cart")
+  for try = 1, 4 do
+    if not (cart.Parent and seat.Parent) then return false, "the cart is gone" end
+    local look = flat(seat.CFrame.LookVector)
+    local start = seat.Position + Vector3.new(0, try == 1 and 1.5 or 2, 0) - look * (try == 2 and 3 or 0)
+    local humanoid = B.humanoid()
+    pcall(function() humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, true) end)
+    local began = os.clock()
+    while os.clock() - began < api.lag() + 0.25 and not holding() do
+      api.pin("spot", start, start + look)
+      if not frame(job) then return false, "stopped" end
+    end
+    api.pin(nil)
+    began = os.clock()
+    while os.clock() - began < 0.9 and not holding() do
+      humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+      humanoid:MoveTo(seat.Position)
+      if try >= 3 then pcall(function() seat:Sit(humanoid) end) end
+      if not frame(job) then return false, "stopped" end
+    end
+    if holding() then break end
+  end
+  if not holding() then return false, "could not sit in the cart (" .. cart.Name .. ")" end
+  if not waitFor(job, api.lag() + 0.25) then return false, "stopped" end
+
+  -- moving you moves the cart you sit in; a long jump takes the wheels along too
+  local function drive(at, look)
+    local root = B.root()
+    local delta = at - root.Position
+    if delta.Magnitude > 15 then
+      pcall(function() cart:PivotTo(cart:GetPivot() + delta) end)
+    end
+    api.pin("spot", at, look)
+  end
+  local front = cart:FindFirstChild("Seat") or seat
+
+  -- where the cart sits compared to you, so the cart (not you) is what runs into them
+  local function gap()
+    local position, root = front.Position, B.root()
+    if not position then return 4 end
+    return math.clamp(Vector3.new(position.X - root.Position.X, 0, position.Z - root.Position.Z).Magnitude, 2, 10)
+  end
+  local reach = gap()
+  local loaded = false
+  for try = 1, 4 do
+    local character = who.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root then return false, describe(who) .. " has no body" end
+    local turn = ({ 0, 180, 90, -90 })[try]
+    local dir = CFrame.Angles(0, math.rad(turn), 0):VectorToWorldSpace(flat(root.CFrame.LookVector))
+    api.setStatus("tp: picking up " .. who.Name)
+    if not holding() then return false, "fell out of the cart" end
+    local began = os.clock()
+    while os.clock() - began < api.lag() + 0.45 and not loaded do
+      local nudge = math.sin((os.clock() - began) * 18) * 2
+      local at = root.Position - dir * (reach - nudge)
+      drive(at, at + dir * 3)
+      if not frame(job) then return false, "stopped" end
+      local theirs = character:FindFirstChildOfClass("Humanoid")
+      local sat = theirs and theirs.SeatPart
+      loaded = (sat and sat:IsDescendantOf(cart)) or (inCart(who) and (front.Position - root.Position).Magnitude < 8)
+    end
+    if loaded then break end
+  end
+  if not loaded then return false, "pushed into " .. describe(who) .. " but they did not end up in the cart" end
+
+  api.setStatus("tp: delivering " .. who.Name)
+  local began, spot = os.clock(), nil
+  while os.clock() - began < api.lag() + 0.35 do
+    local goal = job.dest()
+    if not goal then break end
+    spot = goal.Position - flat(goal.LookVector) * (reach + 3)
+    drive(spot, spot + flat(goal.LookVector) * 3)
+    if not frame(job) then return false, "stopped" end
+  end
+  if not spot then return false, "the place to go is gone" end
+  local came = cartPos(cart)
+  local arrived = came ~= nil and (came - spot).Magnitude < 20
+  -- jumping lets go of the cart
+  api.pin(nil)
+  local humanoid = B.humanoid()
+  if humanoid then
+    humanoid.Sit = false
+    humanoid.Jump = true
+    humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+  end
+  if not waitFor(job, api.lag() + 0.1) then return false, "stopped" end
+  if not arrived then return false, "got there but the cart did not come with you" end
+  return true, "took " .. describe(who) .. " to " .. job.destName
+end
+
 local function finishAid(job, ok, text)
+  if job.kind == "tp" then B.seatAllowed = nil; pcall(function() B.humanoid().Jump = true; B.humanoid():ChangeState(Enum.HumanoidStateType.Jumping) end) end
   job.keyDown = false
   for thing in pairs(job.holds or {}) do pcall(function() thing:InputHoldEnd() end) end
   DH.errand = false
@@ -40344,12 +40547,13 @@ local function finishAid(job, ok, text)
   end)
   pcall(DH.api.release)
   pcall(DH.api.setStatus, nil)
-  say(job.kind == "save" and "save" or "revive", text, ok and "good" or ((text == "stopped" or job.yield) and "warn" or "bad"))
+  say(job.kind == "tp" and "tp" or (job.kind == "save" and "save" or "revive"), text, ok and "good" or ((text == "stopped" or job.yield) and "warn" or "bad"))
 end
 
 local function beginAid(kind, who, runner)
   if chat.aid then return false, "already " .. (chat.aid.kind == "save" and "saving " or "reviving ") .. describe(chat.aid.player) .. " (" .. PREFIX .. "astop)" end
-  if not (DH.api and DH.supply and DH.supply.free and DH.supply.free()) then return false, "your body is busy (ragebot, void, a run) or not ready" end
+  chat.lift()
+  if not (DH.api and DH.supply and DH.supply.free and DH.supply.free()) then return false, "your body is busy (ragebot, a run) or not ready" end
   if not DH.api.arm() then return false, "you have no body yet" end
   local job = { kind = kind, player = who, began = os.clock(), stop = false }
   chat.aid = job
@@ -40459,7 +40663,7 @@ local function watchTick()
     local player = S.Players:GetPlayerByUserId(userId)
     if not player or DH.stateOf(player) ~= "down" then chat.aidDone[userId] = nil end
   end
-  if not (DH.api and DH.supply and DH.supply.free and DH.supply.free()) then return end
+  if not (DH.api and DH.supply and DH.supply.free and (DH.hiding or DH.supply.free())) then return end
   local root = B.root()
   local best, bestKind, bestAway, bestRank
   for _, kind in ipairs({ "save", "revive" }) do
@@ -40561,6 +40765,45 @@ local function watchRemove(kind, label)
   end
 end
 
+define({ "tp" }, { ctl = true, help = "tp <player> <to>: take them there in a food cart (one name: takes you to them)",
+  run = function(argument, sender)
+    local words = {}
+    for word in string.gmatch(argument or "", "[^%s,]+") do words[#words + 1] = word end
+    local mine = not sender or sender == B.LP
+    local function who(word)
+      if lower(word) == "me" and mine then return B.LP end
+      return (find(word, sender))
+    end
+    local subject, dest
+    if #words == 2 then subject, dest = who(words[1]), who(words[2])
+    elseif #words == 1 and not mine then subject, dest = sender, who(words[1])
+    else return false, "tp", PREFIX .. "tp <player> <to>" end
+    if not subject or not dest then return false, "tp", "No one here matches \"" .. argument .. "\"" end
+    if subject == B.LP then return false, "tp", "the cart cannot carry yourself" end
+    if subject == dest then return false, "tp", "that is the same player twice" end
+    if chat.aid then return false, "tp", "already busy with " .. describe(chat.aid.player) .. " (" .. PREFIX .. "stop)" end
+    if DH.stateOf(subject) ~= "up" then return false, "tp", describe(subject) .. " is not standing" end
+    chat.lift()
+    if not (DH.supply and DH.supply.free and DH.supply.free()) then return false, "tp", "your body is busy (ragebot, a run) or not ready" end
+    if not DH.api.arm() then return false, "tp", "you have no body yet" end
+    local home = DH.api.home()
+    local job = { kind = "tp", player = subject, began = os.clock(), stop = false,
+      destName = dest == B.LP and "me" or describe(dest),
+      dest = function()
+        if dest == B.LP then return home end
+        local root = dest.Character and dest.Character:FindFirstChild("HumanoidRootPart")
+        return root and root.CFrame
+      end }
+    if not job.dest() then return false, "tp", "there is no body to go to" end
+    chat.aid = job
+    DH.errand = true
+    task.spawn(function()
+      local ran, result, text = pcall(runCart, job)
+      if not ran then B.fault("dahood.chat.tp", result); finishAid(job, false, "that went wrong (see the log)"); return end
+      finishAid(job, result, text)
+    end)
+    return true, "tp", describe(subject) .. " to " .. job.destName, "good"
+  end })
 define({ "asave" }, { run = watchAdd("save", "asave"), help = "asave [names]: keep saving them (to the save spot) and reviving them (medkit) whenever they go down" })
 define({ "arevive" }, { run = watchAdd("revive", "arevive"), help = "arevive [names]: keep reviving them (medkit) whenever they go down" })
 define({ "aremove", "ar" }, { ctl = true, run = watchRemove("save", "aremove"), help = "aremove (ar) [names]: off the asave list (none: everyone)" })
@@ -40734,6 +40977,77 @@ local function protectBears(attacker, victimRoot)
   local root = character:FindFirstChild("HumanoidRootPart")
   return root ~= nil and victimRoot ~= nil and (root.Position - victimRoot.Position).Magnitude <= PROTECT_MELEE
 end
+-- ---- after protect: top the guns back up once it has stayed quiet ----
+local REFILL_AFTER = 7
+local function guns()
+  local out = {}
+  for _, holder in ipairs({ B.character(), B.LP:FindFirstChildOfClass("Backpack") }) do
+    if holder then
+      for _, tool in ipairs(holder:GetChildren()) do
+        if tool:IsA("Tool") and DH.api.GUN[tool.Name] then out[#out + 1] = tool end
+      end
+    end
+  end
+  return out
+end
+-- remembered before the first shot, so only what protect used gets reloaded
+local function noteGuns()
+  chat.refill = chat.refill or {}
+  for _, tool in ipairs(guns()) do
+    chat.refill[tool.Name] = math.max(chat.refill[tool.Name] or 0, DH.api.numberOf(tool, "Ammo", 0))
+  end
+  chat.hitAt = os.clock()
+end
+local function refill(wanted)
+  local api = DH.api
+  local function interrupted()
+    return not B.alive or DH.job or DH.protectPending or (os.clock() - (chat.hitAt or 0) < REFILL_AFTER)
+  end
+  for _, tool in ipairs(guns()) do
+    local before = wanted[tool.Name]
+    if before and api.numberOf(tool, "Ammo", 0) < before then
+      local me, remote = B.character(), api.mainEvent()
+      if not (me and remote) or interrupted() then return false end
+      local put = tool.Parent ~= me
+      if put then tool.Parent = me; task.wait(0.15) end
+      -- shotguns that load one shell at a time take several goes
+      for _ = 1, 8 do
+        local ammo = api.numberOf(tool, "Ammo", 0)
+        if ammo >= api.numberOf(tool, "MaxAmmo", 0) or api.reserve(tool.Name) <= 0 or interrupted() then break end
+        remote:FireServer("Reload", tool)
+        local began, seen = os.clock(), false
+        while os.clock() - began < 5 do
+          task.wait()
+          local busy = api.flagOf(api.effectsOf(B.character()), "Reload")
+          seen = seen or busy
+          if not busy and (api.numberOf(tool, "Ammo", 0) > ammo or (not seen and os.clock() - began > 0.8)) then break end
+        end
+        if api.numberOf(tool, "Ammo", 0) <= ammo then break end
+      end
+      api.estimate[tool.Name] = nil
+      if put and not DH.on and tool.Parent == me then tool.Parent = B.LP:FindFirstChildOfClass("Backpack") end
+      if interrupted() then return false end
+    end
+  end
+  return true
+end
+function chat.refillTick()
+  if not (chat.refill and DH.api) or chat.refilling then return end
+  if (DH.job and DH.job.label == "protect") or DH.protectPending then chat.hitAt = os.clock(); return end
+  if os.clock() - (chat.hitAt or 0) < REFILL_AFTER then return end
+  if not B.alive or DH.job or chat.aid or DH.errand or DH.flinging or (DH.on and DH.target and DH.stateOf(DH.target) == "up") then return end
+  local me = B.character()
+  if not me or DH.stateOf(B.LP) ~= "up" then return end
+  local wanted = chat.refill
+  chat.refilling = true
+  task.spawn(function()
+    local ok, done = pcall(refill, wanted)
+    chat.refilling = nil
+    if not ok then B.fault("dahood.protect.refill", done) end
+    if (not ok or done) and chat.refill == wanted then chat.refill = nil end
+  end)
+end
+
 local function protectStart(attacker)
   if not (attacker and attacker.Parent) or attacker == B.LP or chat.isStandOwner(attacker.UserId) or table.find(protectList, attacker.UserId) then return end
   local ok, why = fair(attacker)
@@ -40746,6 +41060,7 @@ local function protectStart(attacker)
   if aid and aid.kind == "revive" and (aid.auto or chat.watch.save[aid.player.UserId]) then
     aid.yield, aid.stop = true, true
   end
+  noteGuns()
   local started, reason = cmdJob("knock", attacker, { label = "protect", limit = 15 })
   if started then
     jobs[DH.job] = true
@@ -40788,6 +41103,7 @@ local function protectTick()
       else
         if life < entry.life - 0.5 and not entry.lossAt then
           entry.lossAt, entry.seen = now, value
+        chat.hitAt = now -- still being shot: the reload waits
         end
         entry.life = life
         if entry.lossAt then
@@ -41019,6 +41335,12 @@ local function start()
   task.spawn(function()
     while watching do
       task.wait(0.25)
+      if watching then
+        local fine, fault = pcall(chat.rehideTick)
+        if not fine then B.fault("dahood.chat.rehide", fault) end
+        local filled, why = pcall(chat.refillTick)
+        if not filled then B.fault("dahood.chat.refill", why) end
+      end
       if watching and B.alive and not (chat.options and chat.options.on == false) then
         local ok, why = pcall(watchTick)
         if not ok then B.fault("dahood.chat.watch", why) end
@@ -44547,7 +44869,7 @@ local function start()
   end
   Config.on("dahood.antiSit", function(on) seats(on) end)
   B.connect(S.RunService.Heartbeat, function()
-    if not O.antiSit then seatedFor = nil; return end
+    if not O.antiSit or B.seatAllowed then seatedFor = nil; return end
     local humanoid = B.humanoid()
     if not humanoid then return end
     if humanoid ~= seatedFor then seatedFor = humanoid; seats(true) end
