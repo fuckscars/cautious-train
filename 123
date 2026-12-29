@@ -39070,11 +39070,20 @@ function chat.lift()
   chat.rehide, chat.idleAt = true, nil
   DH.hide(false) -- the toggle stays on: this is only a step out
 end
+DH.liftVoid = chat.lift
+function DH.yieldAid()
+  if chat.aid then
+    chat.aid.yield, chat.aid.stop = chat.aid.kind == "revive", true
+  elseif DH.errand and DH.supply then
+    DH.supply.abort = true
+  end
+  return chat.aid ~= nil or DH.errand == true
+end
 function chat.rehideTick()
   if not chat.rehide then return end
   if not (Config.get("dahood.hide") or Config.get("dahood.unsync")) or DH.hiding then chat.rehide = nil; return end
   local busy = chat.aid or DH.job or DH.protectPending or DH.errand or DH.flinging or chat.buying
-    or (DH.supply and DH.supply.busy) or (chat.stompAll and chat.stompAll.running)
+    or (DH.supply and DH.supply.busy) or (chat.stompAll and chat.stompAll.running) or (DH.revengeBusy and DH.revengeBusy())
   if busy or not B.alive then chat.idleAt = nil; return end
   chat.idleAt = chat.idleAt or os.clock()
   if os.clock() - chat.idleAt > 1 then
@@ -40549,7 +40558,7 @@ local function finishAid(job, ok, text)
     elseif not ok then chat.aidRetry[userId] = os.clock() + (text == "stopped" and 1 or 3) end
     if job.yield and not ok then chat.aidRetry[userId] = 0 end
   end
-  if job.yield and not ok then text = "protecting first, reviving after" end
+  if job.yield and not ok then text = "fighting first, reviving after" end
   pcall(function()
     local remote = DH.api.mainEvent()
     if remote and job.player.Character and (job.kind == "revive" or job.kind == "save") then
@@ -40684,6 +40693,7 @@ local function watchTick()
     local player = S.Players:GetPlayerByUserId(userId)
     if not player or DH.stateOf(player) ~= "down" then chat.aidDone[userId] = nil end
   end
+  if DH.revengeBusy and DH.revengeBusy() then return end -- fighting back comes before reviving
   if not (DH.api and DH.supply and DH.supply.free and (DH.hiding or DH.supply.free())) then return end
   local root = B.root()
   local best, bestKind, bestAway, bestRank
@@ -48573,15 +48583,26 @@ local function start()
     if DH.on then Config.set("dahood.on", false, true); DH.gunsAway() end
     if why then Window.toast({ title = "Fight over", text = why, icon = "swords", time = 3 }) end
   end
+  function DH.revengeBusy() return auto ~= nil or who.waiting ~= nil end
   local function fightBack(player, now)
     if auto then
       auto.players[player.UserId] = auto.players[player.UserId] or 0
       return
     end
-    if not O.bodyguard or DH.on or DH.hiding or DH.farming then return end
+    if not O.bodyguard or DH.on or DH.farming then return end
     local me, humanoid = B.character(), B.humanoid()
     local effects = api.effectsOf(me)
     if not (me and humanoid and humanoid.Health > FLOOR and effects and me:FindFirstChild("FULLY_LOADED_CHAR")) or api.flagOf(effects, "K.O") or api.flagOf(effects, "Dead") then
+      who.waiting = player
+      return
+    end
+    -- a revive or a shop run lets go first; this is tried again every frame until it has
+    if DH.yieldAid and DH.yieldAid() then
+      who.waiting = player
+      return
+    end
+    if DH.hiding and DH.liftVoid then DH.liftVoid() end
+    if DH.hiding then
       who.waiting = player
       return
     end
