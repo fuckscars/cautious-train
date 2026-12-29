@@ -46315,6 +46315,53 @@ local function start()
     end
     return nil
   end
+  -- Da Hood Stars: Star Player and every rank above it. The rank number is read from the group itself.
+  local STAR_GROUP, STAR_ROLE = 525185552, "starplayer"
+  local starFloor, starAsked, starTold = nil, 0, false
+  -- the rank is written with a star emoji ("⭐ Player"), so the emoji reads as the word
+  local function plain(text)
+    text = string.lower(tostring(text))
+    for _, star in ipairs({ "⭐", "🌟", "★" }) do text = string.gsub(text, star, "star") end
+    text = string.gsub(text, "[^a-z]", "")
+    return (string.gsub(text, "starstar", "star"))
+  end
+  local function starRank()
+    if starFloor or os.clock() - starAsked < 20 then return starFloor end
+    starAsked = os.clock()
+    local ok, info = pcall(function() return game:GetService("GroupService"):GetGroupInfoAsync(STAR_GROUP) end)
+    local names, loose = {}, nil
+    if ok and type(info) == "table" then
+      for _, role in ipairs(info.Roles or {}) do
+        local name = plain(role.Name)
+        names[#names + 1] = tostring(role.Name)
+        if name == STAR_ROLE or name == STAR_ROLE .. "s" then
+          starFloor = role.Rank
+          break
+        end
+        if not loose and string.find(name, STAR_ROLE, 1, true) and not string.find(name, "former", 1, true) then loose = role.Rank end
+      end
+      starFloor = starFloor or loose
+    end
+    if not starFloor and not starTold then
+      starTold = true
+      local text = #names > 0 and ("No Star Player rank found. Ranks: " .. table.concat(names, ", ")) or "Could not read the Da Hood Stars ranks."
+      warn("Anti Staff: " .. text)
+      pcall(function() B.Window.toast({ title = "Anti Staff", text = text, icon = "shield", tone = "warn", time = 10 }) end)
+    end
+    return starFloor
+  end
+  local function starWhy(player)
+    local ok, rank = pcall(function() return player:GetRankInGroup(STAR_GROUP) end)
+    if not ok or type(rank) ~= "number" or rank <= 0 then return nil end
+    local okRole, role = pcall(function() return player:GetRoleInGroup(STAR_GROUP) end)
+    role = okRole and type(role) == "string" and role or "member"
+    local floor = starRank()
+    -- (no rank list: the role's own name still counts)
+    if (floor and rank >= floor) or string.find(plain(role), STAR_ROLE, 1, true) == 1 then
+      return "Da Hood Stars: " .. role .. " (rank " .. rank .. ")"
+    end
+    return nil
+  end
   local function staffWhy(player)
     if player == LP then return nil end
     if STAFF_IDS[player.UserId] then return "on your list: " .. tostring(STAFF_IDS[player.UserId]) end
@@ -46326,6 +46373,8 @@ local function start()
         return "symbol in the displayed name " .. (ok and glyph or string.format("U+%X", cp))
       end
     end
+    local star = starWhy(player)
+    if star then return star end
     local ok, rank = pcall(function() return player:GetRankInGroup(ANTI_STAFF_GROUP) end)
     if not ok or type(rank) ~= "number" or rank <= 0 then return nil end
     local floor = tonumber(Config.get("dahood.antiStaffMinRank")) or 0
@@ -46421,7 +46470,7 @@ local function player(page)
   section:button({ id = "dahood.antiReportRejoin", label = "Rejoin", desc = "Leave and come straight back.", text = "Rejoin", run = function()
     if B.Server and B.Server.rejoin then B.Server.rejoin() end
   end })
-  local staff = page:section({ title = "Anti Staff", icon = "shield", desc = "Leaves when staff is in the server." })
+  local staff = page:section({ title = "Anti Staff", icon = "shield", desc = "Leaves when staff or a Star Player is in the server." })
   staff:toggle({ id = "dahood.antiStaff", label = "Anti Staff", desc = "Checks everyone who joins, and everyone already there when you switch it on.", default = false })
   staff:segmented({ id = "dahood.antiStaffAction", label = "When one is there", desc = "Kick leaves the game. Other server joins a new one. Only tell me just shows a notice.",
     options = { { "kick", "Kick" }, { "other", "Other server" }, { "notify", "Only tell me" } }, default = "kick", width = 330 })
