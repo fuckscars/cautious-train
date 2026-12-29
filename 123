@@ -40113,6 +40113,25 @@ local function holdE(down)
   pcall(function() game:GetService("VirtualInputManager"):SendKeyEvent(down, Enum.KeyCode.R, false, game) end)
 end
 
+-- the revive prompt only pops up with the camera up high and pulled out, so it goes there by itself
+local REVIVE_CAM, CAM_UP, CAM_BACK = "EcstasyReviveCam", 16, 3
+local function cameraOff()
+  pcall(function() game:GetService("RunService"):UnbindFromRenderStep(REVIVE_CAM) end)
+end
+local function cameraOn(job)
+  cameraOff()
+  pcall(function()
+    game:GetService("RunService"):BindToRenderStep(REVIVE_CAM, Enum.RenderPriority.Camera.Value + 5, function()
+      if chat.aid ~= job then cameraOff() return end
+      local view, at, me = workspace.CurrentCamera, job.lookAt, B.root()
+      if not (view and at and at.Parent and me) then return end
+      local back = Vector3.new(me.Position.X - at.Position.X, 0, me.Position.Z - at.Position.Z)
+      back = back.Magnitude > 0.5 and back.Unit or Vector3.new(1, 0, 0)
+      view.CFrame = CFrame.lookAt(at.Position + back * CAM_BACK + Vector3.new(0, CAM_UP, 0), at.Position)
+    end)
+  end)
+end
+
 local SAVE_HOP = 45
 local SAVE_SPOT = Vector3.new(-848.7863159179688, 167.3496551513672, -787.3715209960938)
 local function runSave(job)
@@ -40232,6 +40251,7 @@ local function runRevive(job)
     job.holds, job.keyDown = {}, false
     holdE(false)
   end
+  cameraOn(job)
   -- let go, leave a gap the server can see, then press again (from another spot if it never took)
   local function again(move)
     letGo()
@@ -40255,6 +40275,7 @@ local function runRevive(job)
     end
     local torso = bodyOf(who.Character)
     if not torso then return false, describe(who) .. " has no body" end
+    job.lookAt = torso
     local from = api.home and api.home()
     local away = from and Vector3.new(from.Position.X - torso.Position.X, 0, from.Position.Z - torso.Position.Z) or Vector3.new(1, 0, 0)
     if away.Magnitude < 0.5 then away = Vector3.new(1, 0, 0) end
@@ -40309,9 +40330,9 @@ local function runRevive(job)
       if playing then animAt, goneAt = animAt or os.clock(), nil
       elseif animAt then goneAt = goneAt or os.clock() end
       local since = os.clock() - pressed
-      if goneAt and os.clock() - goneAt > 0.3 then
+      if goneAt and os.clock() - goneAt > 1.2 then
         again(false) -- it had started and then stopped
-      elseif (chat.reviveShows and not animAt and since > api.lag() + 1.5) or since > math.max(7, longest + 3) then
+      elseif not animAt and since > math.max(7, longest + 3) then
         again(true) -- it never took
       end
     end
@@ -40521,7 +40542,7 @@ local function finishAid(job, ok, text)
   for thing in pairs(job.holds or {}) do pcall(function() thing:InputHoldEnd() end) end
   DH.errand = false
   chat.aid = nil
-  pcall(holdE, false)
+  cameraOff(); pcall(holdE, false)
   if chat.aidDone then
     local userId = job.player.UserId
     if ok and job.kind == "save" then chat.aidDone[userId] = true
@@ -40977,6 +40998,56 @@ local function protectBears(attacker, victimRoot)
   local root = character:FindFirstChild("HumanoidRootPart")
   return root ~= nil and victimRoot ~= nil and (root.Position - victimRoot.Position).Magnitude <= PROTECT_MELEE
 end
+-- fire and rockets do not name their user, so go by who had one in hand
+local FLAME_REACH, ROCKET_MEMORY, ROCKET_HIT, BLAST_NEAR = 45, 8, 20, 30
+chat.heldHeavy = {}
+local blasts = {} -- where rockets and grenades were seen in the last couple of seconds
+local function noteHeavy(now)
+  for i = #blasts, 1, -1 do
+    if now - blasts[i].at > 2 then table.remove(blasts, i) end
+  end
+  local ignored = workspace:FindFirstChild("Ignored")
+  for _, item in ipairs(ignored and ignored:GetChildren() or {}) do
+    local part = (item.Name == "Handle" and item) or (item:IsA("Model") and item:FindFirstChild("Launcher"))
+    if part and part:IsA("BasePart") then blasts[#blasts + 1] = { at = now, position = part.Position } end
+  end
+  for _, player in ipairs(S.Players:GetPlayers()) do
+    local tool = player ~= B.LP and player.Character and player.Character:FindFirstChildOfClass("Tool")
+    if tool then
+      local name = string.lower(tool.Name)
+      if string.find(name, "flame", 1, true) then chat.heldHeavy[player] = { at = now, fire = true }
+      elseif string.find(name, "rpg", 1, true) or string.find(name, "launcher", 1, true) or string.find(name, "grenade", 1, true) then
+        chat.heldHeavy[player] = { at = now }
+      end
+    end
+  end
+end
+local function heavyAttacker(victimRoot, lost, now)
+  local best, bestScore
+  for player, held in pairs(chat.heldHeavy) do
+    local root = player.Parent and player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if not player.Parent then chat.heldHeavy[player] = nil
+    elseif root and not table.find(protectList, player.UserId) and not chat.isStandOwner(player.UserId) then
+      local away = (root.Position - victimRoot.Position).Magnitude
+      local fits
+      if held.fire then
+        -- flames: in hand, in reach and pointed at them
+        local toward = victimRoot.Position - root.Position
+        fits = now - held.at < 1.5 and away <= FLAME_REACH
+          and (away < 6 or root.CFrame.LookVector:Dot(toward.Unit) > 0.75)
+      elseif now - held.at < ROCKET_MEMORY and lost >= ROCKET_HIT then
+        -- a rocket: a big hit with a rocket or grenade actually seen beside them
+        for _, blast in ipairs(blasts) do
+          if (blast.position - victimRoot.Position).Magnitude <= BLAST_NEAR then fits = true; break end
+        end
+      end
+      -- a flamer in reach first, then whoever had theirs out most recently
+      local score = (held.fire and 100000 or 0) - (now - held.at) * 100 - away / 100
+      if fits and (not bestScore or score > bestScore) then best, bestScore = player, score end
+    end
+  end
+  return best
+end
 -- ---- after protect: top the guns back up once it has stayed quiet ----
 local REFILL_AFTER = 7
 local function guns()
@@ -41079,6 +41150,7 @@ local function protectTick()
   end
   local api, now = DH.api, os.clock()
   if not api then return end
+  noteHeavy(now)
   for _, userId in ipairs(ids) do
     local player = S.Players:GetPlayerByUserId(userId)
     local character = player and player.Character
@@ -41099,13 +41171,15 @@ local function protectTick()
       -- first moments after we start watching a body are not a real hit (config load / respawn)
       if entry.born and now - entry.born < 0.75 then
         entry.life = life
-        entry.seen = value
+        entry.seen, entry.named = value, value
       else
+        if life < entry.life - 0.5 and entry.lossAt then entry.lost += entry.life - life end
         if life < entry.life - 0.5 and not entry.lossAt then
-          entry.lossAt, entry.seen = now, value
+          entry.lossAt, entry.seen, entry.lost = now, entry.named, entry.life - life
         chat.hitAt = now -- still being shot: the reload waits
         end
         entry.life = life
+        entry.named = value
         if entry.lossAt then
           local attacker = typeof(value) == "Instance" and S.Players:GetPlayerFromCharacter(value) or nil
           if attacker and value ~= entry.seen then
@@ -41113,7 +41187,8 @@ local function protectTick()
             if now - (protectedAt[attacker.UserId] or -math.huge) > PROTECT_AGAIN then protectStart(attacker) end
           elseif now - entry.lossAt > PROTECT_SETTLE then
             entry.lossAt = nil
-            if attacker and protectBears(attacker, root) and now - (protectedAt[attacker.UserId] or -math.huge) > PROTECT_AGAIN then protectStart(attacker) end
+            if not (attacker and protectBears(attacker, root)) then attacker = heavyAttacker(root, entry.lost or 0, now) end
+            if attacker and now - (protectedAt[attacker.UserId] or -math.huge) > PROTECT_AGAIN then protectStart(attacker) end
           end
         end
       end
