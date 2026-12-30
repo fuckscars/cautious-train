@@ -33115,6 +33115,7 @@ local function start(hub)
       end
     end
     DH.answer = DH.answer and (DH.answer * 0.7 + (now - first) * 0.3) or (now - first)
+    if DH.tuneSee and (stay.press or stay.lure or stay.den or stay.pad) then DH.tuneSee(true, 0, true) end
     if DH.tuneSee and not (stay.press or stay.lure or stay.den or stay.pad) then
       local index = 0
       for at, sent in ipairs(stay.sends) do if sent <= first + 1e-6 then index = at end end
@@ -36409,8 +36410,13 @@ end
 function DH.tuneAuto()
   local auto = DH.auto
   local log, takes, index = auto.log, 0, {}
+  local direct, landed = 0, 0
   for _, row in ipairs(log) do
-    if row[1] then takes += 1; index[#index + 1] = row[2] end
+    if row[1] then takes += 1 end
+    if not row[3] then
+      direct += 1
+      if row[1] then landed += 1; index[#index + 1] = row[2] end
+    end
   end
   if #log == 0 then return end
   table.sort(index)
@@ -36429,19 +36435,20 @@ function DH.tuneAuto()
       DH.autoNudge("RETRY", target)
     end
   end
-  if #log >= 8 then
+  if direct >= 8 then
     local claims = Config.get("dahood.k.CLAIMS")
     if type(claims) == "number" then
-      if auto.rate < 0.5 then DH.autoNudge("CLAIMS", claims + 1)
-      elseif auto.rate > 0.9 and #log >= 12 then DH.autoNudge("CLAIMS", claims - 1) end
+      local rate = landed / direct
+      if rate < 0.5 then DH.autoNudge("CLAIMS", claims + 1)
+      elseif rate > 0.9 and direct >= 12 then DH.autoNudge("CLAIMS", claims - 1) end
     end
   end
 end
-function DH.tuneSee(taken, index)
+function DH.tuneSee(taken, index, other)
   if not Config.get("dahood.autotune") then return end
   local auto = DH.auto
-  auto.log[#auto.log + 1] = { taken, index or 0 }
-  if #auto.log > 16 then table.remove(auto.log, 1) end
+  auto.log[#auto.log + 1] = { taken, index or 0, other }
+  if #auto.log > 24 then table.remove(auto.log, 1) end
   auto.fresh += 1
   if auto.fresh >= 4 and #auto.log >= 8 then
     auto.fresh = 0
@@ -37187,7 +37194,7 @@ local function resolverPage(hub)
       if DH.ping then DH.ping() end
       local auto = DH.auto
       if not Config.get("dahood.autotune") then tuning.set("Auto-tune is off.")
-      elseif not auto.rate then tuning.set(string.format("Waiting for shots: %d of 8 seen.", #auto.log))
+      elseif not auto.rate then tuning.set(string.format("Waiting for shots: %d of 8 seen. The server has taken %d of the ragebot's shots this session.", #auto.log, (DH.taken or 0) + (DH.mirror and DH.mirror.taken or 0)))
       else
         tuning.set(string.format("Taken %d%% of the last %d. Tuned %d time%s. Tries %s, retry gap %.3f s, claims %s.", math.floor(auto.rate * 100 + 0.5), #auto.log, auto.runs,
           auto.runs == 1 and "" or "s", tostring(Config.get("dahood.k.TRIES")), Config.get("dahood.k.RETRY") or 0, tostring(Config.get("dahood.k.CLAIMS"))))
@@ -38011,6 +38018,7 @@ local function start()
         local shots = math.min(try.before - left, try.shots)
         count("taken")
         count("taken:" .. try.what)
+        if DH.tuneSee then DH.tuneSee(true, 0, true) end
         api.fired[name] = { at = try.last, shots = math.max(try.shots, shots), step = gun.cooldown + DH.rate.margin }
         api.estimate[name] = nil
         if api.engaged and try.character then api.engaged[try.character] = now end
@@ -39177,10 +39185,18 @@ local function spotAt(pad)
     return cached
   end
 end
-define({ "bring" }, { ctl = true, help = "bring <name>: knock them and carry them to you (a controller: to them; on themselves: to you)",
+define({ "bring" }, { ctl = true, help = "bring <name> [to]: knock them and carry them to you, or to the second name (a controller: to them; on themselves: to you)",
   run = function(argument, sender)
     local from = (sender and sender ~= B.LP) and sender or nil
     if from and lower(argument) == "" then argument = "me" end
+    -- two names: the first one is carried to the second
+    local first, second = string.match(argument, "^%s*([^%s,]+)[%s,]+([^%s,]+)%s*$")
+    local target
+    if second then
+      if lower(second) == "me" then target = from or B.LP else target = (find(second, sender)) end
+      if not target then return false, "bring", "No one here matches \"" .. second .. "\"" end
+      argument = first
+    end
     local who, others = find(argument, sender)
     if not who then
       if lower(argument) == "" then return false, "bring", "Who? " .. PREFIX .. "bring <name>" end
@@ -39191,10 +39207,15 @@ define({ "bring" }, { ctl = true, help = "bring <name>: knock them and carry the
       local ok, why = fair(who)
       if not ok then return false, "bring", why end
     end
-    local ok, why = cmdJob("bring", who, (from and not itself) and { dest = spotBy(from) } or nil)
+    local to = target
+    if not to and from and not itself then to = from end
+    if to == B.LP then to = nil end -- you: back to where you stand
+    if target and who == B.LP then return false, "bring", "cannot carry yourself" end
+    if target and who == target then return false, "bring", "that is the same player twice" end
+    local ok, why = cmdJob("bring", who, to and { dest = spotBy(to) } or nil)
     if not ok then return false, "bring", tostring(why or "could not") end
     jobs[DH.job] = true
-    local where = itself and "  (to you)" or (from and ("  (to " .. from.DisplayName .. ")") or "")
+    local where = to and ("  (to " .. to.DisplayName .. ")") or ((itself or second) and "  (to you)" or "")
     return true, "bring", describe(who) .. (others and others > 0 and string.format("  (+%d similar)", others) or "") .. where, "good"
   end })
 
@@ -45311,6 +45332,7 @@ local function start()
         tries[name] = nil
         local shots = math.min(try.before - left, try.shots)
         M.taken += 1
+        if DH.tuneSee then DH.tuneSee(true, 0, true) end
         api.fired[name] = { at = try.last, shots = math.max(try.shots, shots), step = gun.cooldown + DH.rate.margin }
         api.estimate[name] = nil
         if api.engaged and try.character then api.engaged[try.character] = now end
