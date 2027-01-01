@@ -98,7 +98,7 @@ B.FILM = {["version"]=1,["fps"]=60,["count"]=1122,["duration"]=18.7,["gap"]={174
 B.BOARD = {["version"]=1,["fps"]=23.976023976023978,["count"]=243,["duration"]=10.1351,["audio"]="board/bhb1_audio.ogg",["sets"]={["hd"]={["width"]=1024,["height"]=576,["digits"]=4,["tiles"]={{["path"]="board/hd/bhb1_h_",["x"]=0,["w"]=1,["rectX"]=0,["rectW"]=1024,["texW"]=1024}}},["ultra"]={["width"]=1820,["height"]=1024,["digits"]=4,["tiles"]={{["path"]="board/ultra/bhb1_l_",["x"]=0,["w"]=0.5,["rectX"]=0,["rectW"]=910,["texW"]=912},{["path"]="board/ultra/bhb1_r_",["x"]=0.5,["w"]=0.5,["rectX"]=2,["rectW"]=910,["texW"]=912}}}}}
 B.REEL = {["version"]=2,["fps"]=60,["count"]=1034,["duration"]=17.2333,["audio"]="reel/bhr2_audio.ogg",["sets"]={["hd"]={["width"]=1024,["height"]=576,["digits"]=4,["tiles"]={{["path"]="reel/hd/bhr2_h_",["x"]=0,["w"]=1,["rectX"]=0,["rectW"]=1024,["texW"]=1024}}},["ultra"]={["width"]=1820,["height"]=1024,["digits"]=4,["tiles"]={{["path"]="reel/ultra/bhr2_l_",["x"]=0,["w"]=0.5,["rectX"]=0,["rectW"]=910,["texW"]=912},{["path"]="reel/ultra/bhr2_r_",["x"]=0.5,["w"]=0.5,["rectX"]=2,["rectW"]=910,["texW"]=912}}}},["drop"]=4.6167,["cuts"]={0.35,1.1333,3.2,4.0,4.25,4.6833,4.9333,5.2333,5.5667,5.9167,6.4167,7.0,8.1667,9.3,10.4667,11.6167,12.7667,13.9167,15.05,16.2167}}
 B.FILMS = {["lock"]={["version"]=1,["fps"]=60,["count"]=897,["duration"]=14.95,["audio"]="lock/bhl1_audio.ogg",["sets"]={["hd"]={["width"]=1024,["height"]=576,["digits"]=4,["tiles"]={{["path"]="lock/hd/bhl1_h_",["x"]=0,["w"]=1,["rectX"]=0,["rectW"]=1024,["texW"]=1024}}},["ultra"]={["width"]=1820,["height"]=1024,["digits"]=4,["tiles"]={{["path"]="lock/ultra/bhl1_l_",["x"]=0,["w"]=0.5,["rectX"]=0,["rectW"]=910,["texW"]=912},{["path"]="lock/ultra/bhl1_r_",["x"]=0.5,["w"]=0.5,["rectX"]=2,["rectW"]=910,["texW"]=912}}}}},["prates"]={["version"]=1,["fps"]=59.93250532292406,["count"]=887,["duration"]=14.8,["audio"]="prates/bhp1_audio.ogg",["sets"]={["hd"]={["width"]=1024,["height"]=576,["digits"]=4,["tiles"]={{["path"]="prates/hd/bhp1_h_",["x"]=0,["w"]=1,["rectX"]=0,["rectW"]=1024,["texW"]=1024}}},["ultra"]={["width"]=1820,["height"]=1024,["digits"]=4,["tiles"]={{["path"]="prates/ultra/bhp1_l_",["x"]=0,["w"]=0.5,["rectX"]=0,["rectW"]=910,["texW"]=912},{["path"]="prates/ultra/bhp1_r_",["x"]=0.5,["w"]=0.5,["rectX"]=2,["rectW"]=910,["texW"]=912}}}}},["brand"]={["version"]=1,["fps"]=60,["count"]=598,["duration"]=9.9667,["audio"]="brand/bhd1_audio.ogg",["sets"]={["hd"]={["width"]=1024,["height"]=576,["digits"]=4,["tiles"]={{["path"]="brand/hd/bhd1_h_",["x"]=0,["w"]=1,["rectX"]=0,["rectW"]=1024,["texW"]=1024}}},["ultra"]={["width"]=1820,["height"]=1024,["digits"]=4,["tiles"]={{["path"]="brand/ultra/bhd1_l_",["x"]=0,["w"]=0.5,["rectX"]=0,["rectW"]=910,["texW"]=912},{["path"]="brand/ultra/bhd1_r_",["x"]=0.5,["w"]=0.5,["rectX"]=2,["rectW"]=910,["texW"]=912}}}}},["richard"]={["version"]=1,["fps"]=60,["count"]=908,["duration"]=15.1333,["audio"]="richard/bhr1_audio.ogg",["sets"]={["hd"]={["width"]=1024,["height"]=576,["digits"]=4,["tiles"]={{["path"]="richard/hd/bhr1_h_",["x"]=0,["w"]=1,["rectX"]=0,["rectW"]=1024,["texW"]=1024}}},["ultra"]={["width"]=1820,["height"]=1024,["digits"]=4,["tiles"]={{["path"]="richard/ultra/bhr1_l_",["x"]=0,["w"]=0.5,["rectX"]=0,["rectW"]=910,["texW"]=912},{["path"]="richard/ultra/bhr1_r_",["x"]=0.5,["w"]=0.5,["rectX"]=2,["rectW"]=910,["texW"]=912}}}}}}
-B.SHIPPED = {["values"]={["aim.fov"]=100,["aim.method"]="camera",["aim.range"]=3000,["aim.sens"]=5,["aim.smooth"]=0,["app.filmQuality"]="ultra",["app.glass"]=70,["app.introVolume"]=100,["app.key.menu"]="V",["app.radius"]=130,["app.scale"]=110,["app.sfxVolume"]=100,["dahood.armorSafe"]=true,["dahood.bait"]=false,["dahood.cloud"]=1010,["dahood.cycleEvery"]=5.5,["dahood.cycleKinds"]={"spiral","helix","figure8","wave"},["dahood.guns"]={"[Double-Barrel SG]","[Rifle]"},["dahood.hover"]="adaptive",["dahood.lead"]=0.24,["dahood.mags"]=6,["dahood.motion"]="flicker",["dahood.motionSpeed"]=240,["dahood.never"]=true,["dahood.oneTap"]=true,["dahood.part"]="head",["dahood.priority"]="threat",["dahood.radius"]=59,["dahood.spreadWeight"]=2.5,["dahood.stompUp"]=3,["dahood.strafeHeight"]=20,["dahood.strafeRandom"]=0.75,["dahood.strafeSpeed"]=60,["dahood.strafeTop"]=2000,["dahood.strafeWave"]=29,["dahood.swarmShake"]=6,["dahood.threatWeight"]=4,["dahood.voidFar"]=1000000000,["dahood.voidHigh"]=1000000,["dahood.voidJitter"]=10000000,["dahood.yawOffset"]=180,["dahood.yawSpeed"]=65,["esp.elements"]={"box","name","health","distance","arrows"},["esp.enabled"]=true,["esp.range"]=100000,["esp.skeletonRange"]=1500,["fly.chargeTime"]=2,["fly.effects"]={"sonic","takeoff","boost","trails","streaks","haze","crater","shake","fov"},["fly.idles"]={"b"},["fly.launch"]=2050,["fly.rampTime"]=12.5,["fly.sonic"]=2125,["fly.top"]=250000,["move.fly"]=true,["move.flySpeed"]=205,["move.speedValue"]=300,["players.compact"]=true,["world.crossColor"]={["__c"]="6079B5"},["world.crossGap"]=7,["world.crossLength"]=6,["world.noFog"]=true},["binds"]={}}
+B.SHIPPED = {["values"]={["dahood.autotune"]=true,["dahood.spotMemory"]=true,["dahood.deathReport"]=true,["aim.fov"]=100,["aim.method"]="camera",["aim.range"]=3000,["aim.sens"]=5,["aim.smooth"]=0,["app.filmQuality"]="ultra",["app.glass"]=70,["app.introVolume"]=100,["app.key.menu"]="V",["app.radius"]=130,["app.scale"]=110,["app.sfxVolume"]=100,["dahood.armorSafe"]=true,["dahood.bait"]=false,["dahood.cloud"]=1010,["dahood.cycleEvery"]=5.5,["dahood.cycleKinds"]={"spiral","helix","figure8","wave"},["dahood.guns"]={"[Double-Barrel SG]","[Rifle]"},["dahood.hover"]="adaptive",["dahood.lead"]=0.24,["dahood.mags"]=6,["dahood.motion"]="flicker",["dahood.motionSpeed"]=240,["dahood.never"]=true,["dahood.oneTap"]=true,["dahood.part"]="head",["dahood.priority"]="threat",["dahood.radius"]=59,["dahood.spreadWeight"]=2.5,["dahood.stompUp"]=3,["dahood.strafeHeight"]=20,["dahood.strafeRandom"]=0.75,["dahood.strafeSpeed"]=60,["dahood.strafeTop"]=2000,["dahood.strafeWave"]=29,["dahood.swarmShake"]=6,["dahood.threatWeight"]=4,["dahood.voidFar"]=1000000000,["dahood.voidHigh"]=1000000,["dahood.voidJitter"]=10000000,["dahood.yawOffset"]=180,["dahood.yawSpeed"]=65,["esp.elements"]={"box","name","health","distance","arrows"},["esp.enabled"]=true,["esp.range"]=100000,["esp.skeletonRange"]=1500,["fly.chargeTime"]=2,["fly.effects"]={"sonic","takeoff","boost","trails","streaks","haze","crater","shake","fov"},["fly.idles"]={"b"},["fly.launch"]=2050,["fly.rampTime"]=12.5,["fly.sonic"]=2125,["fly.top"]=250000,["move.fly"]=true,["move.flySpeed"]=205,["move.speedValue"]=300,["players.compact"]=true,["world.crossColor"]={["__c"]="6079B5"},["world.crossGap"]=7,["world.crossLength"]=6,["world.noFog"]=true},["binds"]={}}
 B.PC_HELPER = "# Ecstasy - music on this PC\n#\n# The hub's \"Music on this PC\" writes this out (as ecstasy-music.txt: executors refuse .ps1) and copies\n# the one command that starts it (Win+R, paste, Enter).\n# It reads what Windows says is playing (Spotify, Apple Music, a browser, any app that shows in the\n# volume flyout) and writes it to now.json beside this file, with the cover. The hub writes what to\n# do (play, pause, skip, seek, volume, shuffle, repeat) to do.json, and this does it. Nothing else is\n# read, and nothing is sent anywhere. It closes itself when the game has been gone for 20 minutes, or\n# when the hub says \"quit\". Windows PowerShell 5.1 (the one built into Windows 10 and 11).\nparam([string]$Dir = $PSScriptRoot)\n\n$ErrorActionPreference = 'Stop'\n$mutex = New-Object System.Threading.Mutex($false, 'Local\\EcstasyMusicOnThisPC')\nif (-not $mutex.WaitOne(0)) { exit }\ntry { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch {}\n\n$utf8 = New-Object System.Text.UTF8Encoding($false)\n$logPath = Join-Path $Dir 'helper.log'\ntry { if ((Test-Path $logPath) -and (Get-Item $logPath).Length -gt 65536) { Remove-Item $logPath -Force } } catch {}\nfunction Log([string]$text) {\n  try { [IO.File]::AppendAllText($logPath, ('{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $text) + \"`r`n\", $utf8) } catch {}\n}\nfunction NowMs() { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }\n$nowPath = Join-Path $Dir 'now.json'\n$doPath = Join-Path $Dir 'do.json'\n$alivePath = Join-Path $Dir 'alive.txt'\nfunction Put($state) {\n  $state.v = 1\n  $state.at = NowMs\n  $state.pid = $PID\n  $text = $state | ConvertTo-Json -Compress -Depth 4\n  $temp = $nowPath + '.tmp'\n  [IO.File]::WriteAllText($temp, $text, $utf8)\n  try {\n    # (NullString: a plain $null would reach .NET as \"\", which Replace refuses)\n    if (Test-Path $nowPath) { [IO.File]::Replace($temp, $nowPath, [NullString]::Value) } else { [IO.File]::Move($temp, $nowPath) }\n  } catch {\n    [IO.File]::WriteAllText($nowPath, $text, $utf8)\n    Remove-Item $temp -Force -ErrorAction SilentlyContinue\n  }\n}\n\nif ($PSVersionTable.PSVersion.Major -gt 5) {\n  Put @{ ok = $false; why = 'Run it with Windows PowerShell (powershell), not PowerShell 7 (pwsh).' }\n  exit\n}\n\n# ---------------------------------------------------------------- Windows' media sessions (WinRT)\nAdd-Type -AssemblyName System.Runtime.WindowsRuntime\n$asTaskOp = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {\n  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]\nfunction Await($operation, [Type]$type) {\n  $task = $asTaskOp.MakeGenericMethod($type).Invoke($null, @($operation))\n  if (-not $task.Wait(4000)) { throw 'Windows did not answer in time' }\n  $task.Result\n}\n$null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]\n$null = [Windows.Media.MediaPlaybackAutoRepeatMode, Windows.Media, ContentType = WindowsRuntime]\n$null = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]\n$null = [Windows.Storage.Streams.IInputStream, Windows.Storage.Streams, ContentType = WindowsRuntime]\n$AsStreamForRead = [System.IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead', [Type[]]@([Windows.Storage.Streams.IInputStream]))\n$ManagerType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]\n$PropsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]\n$StreamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType]\ntry {\n  $manager = Await ($ManagerType::RequestAsync()) $ManagerType\n} catch {\n  Put @{ ok = $false; why = 'Windows would not share what is playing on this PC.' }\n  Log ('no session manager: ' + $_)\n  exit\n}\n\n# ---------------------------------------------------------------- an app's own volume (the volume mixer)\n$mixerReady = $false\ntry {\n  Add-Type -TypeDefinition @'\nusing System;\nusing System.Collections.Generic;\nusing System.Diagnostics;\nusing System.Runtime.InteropServices;\nnamespace EcstasyHubPC {\n  [ComImport, Guid(\"BCDE0395-E52F-467C-8E3D-C4579291692E\")] internal class DeviceEnumeratorCom {}\n  [ComImport, Guid(\"A95664D2-9614-4F35-A746-DE8DB63617E6\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]\n  internal interface IMMDeviceEnumerator {\n    [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);\n    [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);\n  }\n  [ComImport, Guid(\"D666063F-1587-4E43-81F1-B948E807363F\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]\n  internal interface IMMDevice {\n    [PreserveSig] int Activate(ref Guid iid, int context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object face);\n  }\n  [ComImport, Guid(\"77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]\n  internal interface IAudioSessionManager2 {\n    [PreserveSig] int GetAudioSessionControl(IntPtr grouping, int flags, out IntPtr control);\n    [PreserveSig] int GetSimpleAudioVolume(IntPtr grouping, int flags, out IntPtr volume);\n    [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);\n  }\n  [ComImport, Guid(\"E2F5BB11-0570-40CA-ACDD-3AA01277DEE8\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]\n  internal interface IAudioSessionEnumerator {\n    [PreserveSig] int GetCount(out int count);\n    [PreserveSig] int GetSession(int index, out IAudioSessionControl2 session);\n  }\n  [ComImport, Guid(\"bfb7ff88-7239-4fc9-8fa2-07c950be9c6d\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]\n  internal interface IAudioSessionControl2 {\n    [PreserveSig] int GetState(out int state);\n    [PreserveSig] int GetDisplayName(out IntPtr name);\n    [PreserveSig] int SetDisplayName(IntPtr name, IntPtr context);\n    [PreserveSig] int GetIconPath(out IntPtr path);\n    [PreserveSig] int SetIconPath(IntPtr path, IntPtr context);\n    [PreserveSig] int GetGroupingParam(out Guid grouping);\n    [PreserveSig] int SetGroupingParam(IntPtr grouping, IntPtr context);\n    [PreserveSig] int RegisterAudioSessionNotification(IntPtr client);\n    [PreserveSig] int UnregisterAudioSessionNotification(IntPtr client);\n    [PreserveSig] int GetSessionIdentifier(out IntPtr id);\n    [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr id);\n    [PreserveSig] int GetProcessId(out int pid);\n  }\n  [ComImport, Guid(\"87CE5498-68D6-44E5-9215-6DA47EF883D8\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]\n  internal interface ISimpleAudioVolume {\n    [PreserveSig] int SetMasterVolume(float level, ref Guid context);\n    [PreserveSig] int GetMasterVolume(out float level);\n    [PreserveSig] int SetMute(bool mute, ref Guid context);\n    [PreserveSig] int GetMute(out bool mute);\n  }\n  public static class Mixer {\n    // the sessions of the processes whose name is in `match` (an app id, lower case)\n    static List<ISimpleAudioVolume> Find(string match) {\n      var found = new List<ISimpleAudioVolume>();\n      if (string.IsNullOrEmpty(match)) return found;\n      var enumerator = (IMMDeviceEnumerator)(new DeviceEnumeratorCom());\n      IMMDevice device;\n      if (enumerator.GetDefaultAudioEndpoint(0, 1, out device) != 0 || device == null) return found;\n      Guid iid = typeof(IAudioSessionManager2).GUID;\n      object face;\n      if (device.Activate(ref iid, 23, IntPtr.Zero, out face) != 0 || face == null) return found;\n      IAudioSessionEnumerator sessions;\n      if (((IAudioSessionManager2)face).GetSessionEnumerator(out sessions) != 0 || sessions == null) return found;\n      int count;\n      sessions.GetCount(out count);\n      for (int i = 0; i < count; i++) {\n        IAudioSessionControl2 control;\n        if (sessions.GetSession(i, out control) != 0 || control == null) continue;\n        int pid;\n        // (a session shared by several processes answers AUDCLNT_S_NO_SINGLE_PROCESS: a success, with a pid)\n        if (control.GetProcessId(out pid) < 0 || pid == 0) continue;\n        string name;\n        try { name = Process.GetProcessById(pid).ProcessName.ToLowerInvariant(); } catch { continue; }\n        if (name.Length >= 4 && match.Contains(name)) found.Add((ISimpleAudioVolume)control);\n      }\n      return found;\n    }\n    public static float Get(string match) {\n      foreach (var volume in Find(match)) {\n        float level;\n        if (volume.GetMasterVolume(out level) == 0) return level;\n      }\n      return -1f;\n    }\n    public static bool Set(string match, float level) {\n      bool any = false;\n      Guid context = Guid.Empty;\n      level = Math.Max(0f, Math.Min(1f, level));\n      foreach (var volume in Find(match)) {\n        if (volume.SetMasterVolume(level, ref context) == 0) any = true;\n      }\n      return any;\n    }\n  }\n}\n'@\n  $mixerReady = $true\n} catch {\n  Log ('no volume mixer: ' + $_)\n}\n\n# ---------------------------------------------------------------- which app, and its name\n$names = @{\n  'spotify' = 'Spotify'; 'applemusic' = 'Apple Music'; 'itunes' = 'iTunes'; 'zunemusic' = 'Media Player'; 'chrome' = 'Chrome'\n  'msedge' = 'Edge'; '308046b0af4a39cb' = 'Firefox'; 'firefox' = 'Firefox'; 'opera' = 'Opera'; 'brave' = 'Brave'; 'deezer' = 'Deezer'\n  'tidal' = 'TIDAL'; 'amazonmusic' = 'Amazon Music'; 'vlc' = 'VLC'; 'foobar2000' = 'foobar2000'; 'musicbee' = 'MusicBee'\n  'aimp' = 'AIMP'; 'soundcloud' = 'SoundCloud'; 'youtubemusic' = 'YouTube Music'; 'discord' = 'Discord'\n}\nfunction AppName([string]$id) {\n  $low = $id.ToLowerInvariant()\n  foreach ($key in $names.Keys) { if ($low.Contains($key)) { return $names[$key] } }\n  $short = ($id -split '[!\\\\]')[-1]\n  if ($short -eq 'App' -or $short -eq '') { $short = ($id -split '[._!]')[1] }\n  $short = $short -replace '\\.exe$', ''\n  if (-not $short) { $short = 'An app' }\n  return $short\n}\n# what the mixer looks for: the app id, plus the process name an id does not spell out\nfunction MixerKey([string]$id) {\n  $low = $id.ToLowerInvariant()\n  if ($low.Contains('308046b0af4a39cb')) { return $low + ' firefox' }\n  return $low\n}\n\n# Which app the hub shows: the one it showed, until another app STARTS playing. (Pausing Spotify\n# from the hub must not hand the player to a video left playing in a browser.)\n$script:lastApp = $null\n$script:wasPlaying = @{}\nfunction PickSession {\n  $all = @($manager.GetSessions())\n  if ($all.Count -eq 0) { return $null }\n  $last, $started, $playing = $null, $null, $null\n  $now = @{}\n  foreach ($one in $all) {\n    $id = $one.SourceAppUserModelId\n    $on = $one.GetPlaybackInfo().PlaybackStatus -eq 'Playing'\n    $now[$id] = $on\n    if ($id -eq $script:lastApp) { $last = $one }\n    if ($on -and -not $playing) { $playing = $one }\n    if ($on -and -not $script:wasPlaying[$id] -and $id -ne $script:lastApp -and -not $started) { $started = $one }\n  }\n  $script:wasPlaying = $now\n  if ($started -and $script:lastApp) { return $started }\n  if ($last) { return $last }\n  $current = $manager.GetCurrentSession()\n  if ($current -and $current.GetPlaybackInfo().PlaybackStatus -eq 'Playing') { return $current }\n  if ($playing) { return $playing }\n  if ($current) { return $current }\n  return $all[0]\n}\n\n# ---------------------------------------------------------------- the cover\nfunction ReadCover($reference) {\n  if ($null -eq $reference) { return $null }\n  $stream = Await ($reference.OpenReadAsync()) $StreamType\n  # (called through reflection: PowerShell cannot match the WinRT stream to the overload itself;\n  # closing the .NET stream closes the WinRT one, which has no Dispose of its own here)\n  $source = $AsStreamForRead.Invoke($null, @($stream))\n  try {\n    $memory = New-Object System.IO.MemoryStream\n    $source.CopyTo($memory)\n    $bytes = $memory.ToArray()\n  } finally {\n    try { $source.Dispose() } catch { }\n  }\n  if ($bytes.Length -lt 64) { return $null }\n  $isJpeg = $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xD8\n  $isPng = $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50 -and $bytes[2] -eq 0x4E -and $bytes[3] -eq 0x47\n  if ($isJpeg) { return @{ bytes = $bytes; ext = 'jpg' } }\n  if ($isPng) { return @{ bytes = $bytes; ext = 'png' } }\n  # (anything else: made a PNG)\n  Add-Type -AssemblyName System.Drawing\n  $image = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, $bytes)))\n  $out = New-Object System.IO.MemoryStream\n  $image.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)\n  $image.Dispose()\n  return @{ bytes = $out.ToArray(); ext = 'png' }\n}\nfunction Hash([byte[]]$bytes) {\n  $sha = [System.Security.Cryptography.SHA1]::Create()\n  $text = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').Substring(0, 10).ToLowerInvariant()\n  $sha.Dispose()\n  return $text\n}\n\n# ---------------------------------------------------------------- what to do (do.json)\n$script:doStamp = $null\n$script:doSession = $null\n$script:doneId = 0\nfunction ReadOrders([bool]$first) {\n  if (-not (Test-Path $doPath)) { return @() }\n  $stamp = (Get-Item $doPath).LastWriteTimeUtc\n  if ($stamp -eq $script:doStamp) { return @() }\n  $script:doStamp = $stamp\n  $orders = $null\n  try { $orders = [IO.File]::ReadAllText($doPath, $utf8) | ConvertFrom-Json } catch { $script:doStamp = $null; return @() }\n  if ($null -eq $orders) { return @() }\n  $list = @($orders.cmds)\n  $top = 0\n  foreach ($order in $list) { if ([int]$order.id -gt $top) { $top = [int]$order.id } }\n  if ($first) {\n    # (what was asked before this started is not done again)\n    $script:doSession, $script:doneId = $orders.s, $top\n    return @()\n  }\n  if ($orders.s -ne $script:doSession) { $script:doSession, $script:doneId = $orders.s, 0 }\n  $out = @()\n  foreach ($order in ($list | Sort-Object { [int]$_.id })) {\n    if ([int]$order.id -gt $script:doneId) { $out += $order }\n  }\n  if ($top -gt $script:doneId) { $script:doneId = $top }\n  return $out\n}\nfunction Obey($session, $order) {\n  $what = [string]$order.do\n  if ($what -eq 'quit') { return 'quit' }\n  if ($what -eq 'volume') {\n    if ($mixerReady -and $session) { $null = [EcstasyHubPC.Mixer]::Set((MixerKey $session.SourceAppUserModelId), [float]$order.to) }\n    return 'ok'\n  }\n  if (-not $session) { return 'none' }\n  switch ($what) {\n    'toggle' { $null = Await ($session.TryTogglePlayPauseAsync()) ([bool]) }\n    'play' { $null = Await ($session.TryPlayAsync()) ([bool]) }\n    'pause' { $null = Await ($session.TryPauseAsync()) ([bool]) }\n    'next' { $null = Await ($session.TrySkipNextAsync()) ([bool]) }\n    'previous' { $null = Await ($session.TrySkipPreviousAsync()) ([bool]) }\n    'seek' { $null = Await ($session.TryChangePlaybackPositionAsync([long]([double]$order.to * 10000000))) ([bool]) }\n    'shuffle' { $null = Await ($session.TryChangeShuffleActiveAsync([bool]$order.to)) ([bool]) }\n    'repeat' {\n      $mode = switch ([string]$order.to) { 'one' { 'Track' } 'all' { 'List' } default { 'None' } }\n      $null = Await ($session.TryChangeAutoRepeatModeAsync([Windows.Media.MediaPlaybackAutoRepeatMode]::$mode)) ([bool])\n    }\n  }\n  return 'ok'\n}\n\n# ---------------------------------------------------------------- what is playing, as the hub reads it\n$script:trackKey = $null\n$script:coverName = ''\n$script:coverHash = ''\n$script:coverBefore = ''\n$script:coverUntil = 0\n$script:coverSettled = $true\n$script:trackNo = 0\n$script:volume = -1\n$script:volumeAt = 0\nfunction Snapshot {\n  $session = PickSession\n  if (-not $session) { return @{ ok = $true; none = $true } }\n  $id = $session.SourceAppUserModelId\n  $script:lastApp = $id\n  $props = Await ($session.TryGetMediaPropertiesAsync()) $PropsType\n  $info = $session.GetPlaybackInfo()\n  $line = $session.GetTimelineProperties()\n  $status = [string]$info.PlaybackStatus\n  $rate = 1.0\n  if ($null -ne $info.PlaybackRate) { $rate = [double]$info.PlaybackRate }\n  $length = ($line.EndTime - $line.StartTime).TotalSeconds\n  $position = ($line.Position - $line.StartTime).TotalSeconds\n  if ($status -eq 'Playing') { $position += ([DateTimeOffset]::UtcNow - $line.LastUpdatedTime).TotalSeconds * $rate }\n  if ($length -gt 0) { $position = [Math]::Min([Math]::Max($position, 0), $length) } else { $position = [Math]::Max($position, 0) }\n  $key = $id + '|' + $props.Title + '|' + $props.Artist + '|' + $props.AlbumTitle\n  if ($key -ne $script:trackKey) {\n    $script:trackKey = $key\n    $script:trackNo += 1\n    $script:coverBefore = $script:coverHash\n    $script:coverName = ''\n    $script:coverSettled = $false\n    $script:coverUntil = (NowMs) + 4000\n  }\n  # the cover: read with the song, and again for a few seconds while it is still the last song's\n  # (an app can send the new cover a moment after the new name)\n  if (-not $script:coverSettled -and (NowMs) -lt $script:coverUntil) {\n    try {\n      $cover = ReadCover $props.Thumbnail\n      if ($cover) {\n        $hash = Hash $cover.bytes\n        $name = 'art_' + $hash + '.' + $cover.ext\n        if ($hash -ne $script:coverHash) {\n          [IO.File]::WriteAllBytes((Join-Path $Dir $name), $cover.bytes)\n          Get-ChildItem -Path $Dir -Filter 'art_*' | Where-Object { $_.Name -ne $name } | Sort-Object LastWriteTime -Descending |\n            Select-Object -Skip 2 | Remove-Item -Force -ErrorAction SilentlyContinue\n        }\n        $script:coverHash, $script:coverName = $hash, $name\n        if ($hash -ne $script:coverBefore) { $script:coverSettled = $true }\n      }\n    } catch {\n      if (-not $script:coverFault) { $script:coverFault = $true; Log ('cover: ' + $_) }\n    }\n  }\n  # the app's own volume, now and then (it costs a look through the mixer)\n  if ($mixerReady -and ((NowMs) - $script:volumeAt) -gt 1500) {\n    $script:volumeAt = NowMs\n    try { $script:volume = [double][EcstasyHubPC.Mixer]::Get((MixerKey $id)) } catch { $script:volume = -1 }\n  }\n  $controls = $info.Controls\n  $repeat = switch ([string]$info.AutoRepeatMode) { 'Track' { 'one' } 'List' { 'all' } default { 'off' } }\n  $others = @()\n  foreach ($one in @($manager.GetSessions())) {\n    if ($one.SourceAppUserModelId -ne $id) { $others += (AppName $one.SourceAppUserModelId) }\n  }\n  return @{\n    ok = $true; app = (AppName $id); appId = $id; title = [string]$props.Title; artist = [string]$props.Artist\n    album = [string]$props.AlbumTitle; length = [Math]::Round($length, 3); position = [Math]::Round($position, 3); rate = $rate\n    playing = ($status -eq 'Playing'); status = $status.ToLowerInvariant(); shuffle = ($info.IsShuffleActive -eq $true); repeat = $repeat\n    canSeek = ($controls.IsPlaybackPositionEnabled -eq $true); canNext = ($controls.IsNextEnabled -eq $true)\n    canPrevious = ($controls.IsPreviousEnabled -eq $true); volume = [Math]::Round($script:volume, 3); cover = $script:coverName\n    track = $script:trackNo; done = $script:doneId; others = $others\n  }\n}\n\n# ---------------------------------------------------------------- the loop\nLog ('started, pid ' + $PID + ', folder ' + $Dir)\n$started = Get-Date\n$null = ReadOrders $true\n$lastText = ''\n$lastPut = 0\nwhile ($true) {\n  $busy = $false\n  try {\n    # the game gone for 20 minutes: done\n    $seen = $started\n    if (Test-Path $alivePath) { $seen = (Get-Item $alivePath).LastWriteTime; if ($seen -lt $started) { $seen = $started } }\n    if (((Get-Date) - $seen).TotalMinutes -gt 20) { Log 'the game has been gone 20 minutes: closing'; break }\n    $orders = @(ReadOrders $false)\n    if ($orders.Count -gt 0) {\n      $session = PickSession\n      $quit = $false\n      foreach ($order in $orders) {\n        try { if ((Obey $session $order) -eq 'quit') { $quit = $true } } catch { Log ('order ' + $order.do + ': ' + $_) }\n      }\n      if ($quit) { Log 'asked to close'; break }\n      $busy = $true\n      $script:volumeAt = 0\n    }\n    $state = Snapshot\n    $plain = ($state.GetEnumerator() | Where-Object { $_.Key -ne 'position' } | Sort-Object Key | ForEach-Object { $_.Key + '=' + $_.Value }) -join ';'\n    if ($plain -ne $lastText -or ((NowMs) - $lastPut) -gt 900) {\n      Put $state\n      $lastText = $plain\n      $lastPut = NowMs\n    }\n  } catch {\n    Log ('loop: ' + $_)\n    Start-Sleep -Milliseconds 500\n  }\n  if ($busy) { Start-Sleep -Milliseconds 40 } else { Start-Sleep -Milliseconds 120 }\n}\ntry { Put @{ ok = $false; closed = $true; why = 'The helper was closed.' } } catch {}\n$mutex.ReleaseMutex()\n"
 
 -- ############################################################################
@@ -30177,7 +30177,7 @@ local function start(hub)
   for id, default in pairs({ on = false, hide = false, part = "torso", stance = "blink", hover = "above", radius = 6, jitter = true, spin = true, lead = SEEN_LATE, predict = "auto",
     voidFar = 40000, voidJitter = 6000, voidHigh = VOID_FLOOR, spam = false, spamAt = 0.45, spamVoid = 0.15,
     arrive = ARRIVE, seen = 0.05, shieldLead = 0.1, margin = RATE_MARGIN, switchWait = SWITCH_GAP, stomp = true, stompUp = 3.5, stompEvery = STOMP_MISS,
-    autoGuns = true, autoAmmo = true, autoArmor = true, armorBelow = 100, bait = true, flak = true, lure = true, ambush = true,
+    autoGuns = true, autoAmmo = true, autoArmor = true, armorBelow = 100, bait = true, flak = true, lure = true, lureHide = true, strikeHide = true, ambush = true,
     motion = "jitter", motionSpeed = 6, motionSize = 4, wait = "void", cloud = 150, mags = 3, reloadBelow = 100, view = "auto", hudStatus = true, hudFeed = true,
     hudHits = true, tracers = true, tracerLife = 0.35, tracerStyle = "laser", tracerWidth = 4, tracerTwo = false, tracerEnd = Color3.fromRGB(255, 190, 70),
     tracerOutline = false, tracerOutlineColor = Color3.fromRGB(0, 0, 0), fire = "fastest", finish = "above", ghost = true, ghostSpeed = 24, ghostAlpha = 0, ghostReturn = "ghost", ghostFly = false, ghostMatch = true,
@@ -31051,11 +31051,20 @@ local function start(hub)
     local newest = track[#track][1]
     while list[1] and list[1].due <= newest do
       local guess = table.remove(list, 1)
+      -- a teleport between the guess and now is not an aiming error, so don't learn from it
+      local jumped = false
+      local record = stays[player]
+      if record then
+        for i = #record.hops, 1, -1 do
+          if record.hops[i] <= guess.t then break end
+          if record.hops[i] <= guess.due + 0.1 then jumped = true; break end
+        end
+      end
       local after
       for index = #track, 1, -1 do
         if track[index][1] <= guess.due then after = index; break end
       end
-      if after and after < #track then
+      if not jumped and after and after < #track then
         local a, b = track[after], track[after + 1]
         local span = b[1] - a[1]
         if span > 0 and span < 0.1 then
@@ -34294,11 +34303,37 @@ local function start(hub)
           return
         end
       end
+      -- someone already out where a gun reaches them: shoot now, don't wait out the decoy timers
+      visit.comer = state == "up" and not offMap(torso.Position) and (torso.Position - visit.lure).Magnitude <= reachOf(guns) + 20
       if age < show then
         pin("spot", visit.lure)
         setStatus("decoying: " .. name)
-        return
-      end
+        if not visit.comer then return end
+        hit = visit.lure + Vector3.new(0, 4, 0)
+      elseif O.lureHide then
+        -- show, wait in the void, and only step back out once someone is actually there
+        hit = visit.lure + Vector3.new(0, 4, 0)
+        local ready = math.max(O.arrive, lag() - RETRY)
+        if visit.comer and not visit.peek and not visit.tried then visit.peek = now end
+        local peeking = visit.peek ~= nil and now - visit.peek < ready + lag() + 0.1
+        if visit.peek and not visit.tried and now - visit.peek < ready + 0.08 then
+          pin("spot", visit.lure)
+          setStatus("decoying: " .. name .. " (peek)")
+        else
+          pin("void")
+          setStatus("decoying: " .. name .. " (hidden)")
+        end
+        if age > show + (visit.fire or LURE_FIRE) and not peeking then
+          if not (visit.tried and not visit.proved and now - visit.triedAt < answerTime() + 0.06) then
+            lureIdle[player] = visit.came and 0 or (lureIdle[player] or 0) + 1
+            if not visit.hurt then lureBurn[player] = 0 end
+            lureAt = now + LURE_REST * (1 + math.min(lureIdle[player], LURE_IDLE) * 0.5) * (0.8 + 0.6 * math.random())
+            leave()
+            setStatus("waiting: " .. name .. " (decoy done, void)")
+          end
+          return
+        end
+      else
       if age > show + (visit.fire or LURE_FIRE) and not standing then
         if not (visit.tried and not visit.proved and now - visit.triedAt < answerTime() + 0.06) then
           lureIdle[player] = visit.came and 0 or (lureIdle[player] or 0) + 1
@@ -34342,7 +34377,8 @@ local function start(hub)
         pinned.air = nil
         setStatus("decoying: " .. name .. (standing and " (hit, a held shot coming)" or " (swarm)"))
         hit = visit.lure + Vector3.new(0, 4, 0)
-        if age < LURE_FROM or (age > show + (visit.fire or LURE_FIRE) and not standing) then return end
+        if (age < LURE_FROM and not visit.comer) or (age > show + (visit.fire or LURE_FIRE) and not standing) then return end
+      end
       end
     elseif visit.pad then
       local humanoid = me:FindFirstChildOfClass("Humanoid")
@@ -34400,7 +34436,17 @@ local function start(hub)
         local mine = me:FindFirstChildOfClass("Humanoid")
         if (mine and mine.Health or 0) + armorOf(me) < visit.life - 0.5 then visit.hurt = true end
       end
-      if visit.counter then pin("void") else pin(visit.over and "stomp" or "strike", player) end
+      if visit.counter then pin("void")
+      elseif O.strikeHide and visit.tried and now - visit.triedAt > 0.02
+        and not (visit.over or visit.den or visit.flak or visit.press or visit.pounce or visit.swarm) then
+        -- the shot is away: don't stand there waiting to be shot back
+        if now - visit.triedAt > math.max(lag() + 0.1, answerTime() + 0.06) then
+          leave()
+          setStatus("killing: " .. name .. " (shot sent, void)")
+          return
+        end
+        pin("void")
+      else pin(visit.over and "stomp" or "strike", player) end
       pinned.air = nil
       if O.exposeMax > 0 and not visit.over and not visit.swarm and not pool.strafe and not visit.den and not visit.pad then
         visit.placedAt = visit.placedAt or now
@@ -34531,6 +34577,16 @@ local function start(hub)
     elseif visit.lure then
       visit.cover = visit.cover or lureCover(player, visit.lure)
       hits = lureMarks(player, visit.lure, 12, now, visit.cover)
+    end
+    if visit.lure and hits and visit.comer then
+      -- their real body goes first, ahead of the guessed places
+      table.insert(hits, 1, aim.Position)
+      local first = 1
+      if seen.present and seen.shift and seen.shift.Magnitude > 2 then
+        table.insert(hits, 1, aim.Position + seen.shift)
+        first = 2
+      end
+      hits.keep = (hits.keep or 0) + first
     end
     if visit.lure and hits then
       local struck = side.struck[player]
@@ -34722,6 +34778,44 @@ local function start(hub)
     end
   end
 
+  -- one line each time health or armor drops: what we were doing in the second before it
+  function DH.hitReport(me, humanoid, visit, now)
+    local life = humanoid.Health + armorOf(me)
+    local before = DH.hitBody == me and DH.hitLife or nil
+    DH.hitBody, DH.hitLife = me, life
+    if not before or life > before - 5 or not Config.get("dahood.deathReport") then return end
+    local spent, last, newer, out = {}, {}, now, nil
+    for index = #trail, 1, -1 do
+      local sample = trail[index]
+      local age = now - sample[1]
+      if age > 1 then break end
+      local mode = tostring(sample[3] or "free")
+      spent[mode] = (spent[mode] or 0) + (newer - sample[1])
+      last[mode] = last[mode] or age
+      if mode ~= "void" then out = out or age end
+      newer = sample[1]
+    end
+    local modes = {}
+    for mode, seconds in pairs(spent) do
+      modes[#modes + 1] = string.format("%s %d ms (last %d ms ago)", mode, math.floor(seconds * 1000 + 0.5), math.floor(last[mode] * 1000 + 0.5))
+    end
+    local named = effectsOf(me) and effectsOf(me):FindFirstChild("LastDamager")
+    local by = named and named:IsA("ObjectValue") and named.Value
+    local torso = by and by.Parent and torsoOf(by)
+    local root = me:FindFirstChild("HumanoidRootPart")
+    local doing = "nothing"
+    if visit then
+      doing = (visit.lure and "decoy") or (visit.pounce and "rush") or (visit.den and "cut off") or (visit.press and "camp break")
+        or (visit.bait and "home trap") or (visit.pad and "pad trap") or (visit.flak and "scatter") or tostring(visit.kind)
+      doing = string.format("%s for %.2fs", doing, now - (visit.began or now))
+    end
+    local text = string.format("HIT -%d  |  %s  |  status %s  |  last second: %s  |  by %s%s  |  ping %d ms",
+      math.floor(before - life + 0.5), doing, tostring(DH.status), table.concat(modes, ", "), by and by.Name or "?",
+      (torso and root) and string.format(" %.0f st away", (torso.Position - root.Position).Magnitude) or "",
+      math.floor((DH.pingRaw or 0) * 1000 + 0.5))
+    print("[ecstasy] " .. text)
+  end
+
   function DH.deathReport(by, visit, now, tag)
     if not Config.get("dahood.deathReport") then return end
     local character = by.Character
@@ -34824,6 +34918,7 @@ local function start(hub)
     end
     alive = true
     DH.lastRootPos = root.Position
+    B.try("dahood.hitreport", function() DH.hitReport(me, humanoid, visit, now) end)
     settle(now)
     side.settle(now)
     if not me:FindFirstChild("FULLY_LOADED_CHAR") then
@@ -36871,7 +36966,7 @@ function DH.applyRecommended()
     stomp = true, finish = "above", cross = true, frenzy = true, never = true,
     exposeMax = 0, padTrap = true, hover = "adaptive",
     -- prediction
-    predict = "custom",
+    predict = "auto", spotMemory = true,
     leadBase = band == "low" and 0.08 or band == "mid" and 0.10 or band == "high" and 0.12 or 0.15,
     leadMult = band == "low" and 1.7 or band == "mid" and 2.0 or band == "high" and 2.3 or 2.6,
     lead = math.clamp(0.07 + ping * 1.7, 0.1, 0.5),
@@ -36879,10 +36974,10 @@ function DH.applyRecommended()
     arrive = math.clamp(0.08 + ping * 0.6, 0.1, 0.4),
     seen = band == "low" and 0.03 or band == "mid" and 0.05 or band == "high" and 0.07 or 0.09,
     shieldLead = math.clamp(0.05 + ping * 0.45, 0.05, 0.25),
-    margin = math.clamp(0.01 + ping * 0.08, 0.01, 0.04),
-    switchWait = math.clamp(0.12 + ping * 0.4, 0.12, 0.32),
-    stompUp = band == "low" and 3 or 3.5, stompEvery = math.clamp(0.45 + ping * 1.2, 0.45, 0.9),
-    salvoWait = math.clamp(1.1 + ping * 2.5, 1.1, 2.0),
+    margin = math.clamp(0.01 + ping * 0.08, 0.015, 0.04),
+    switchWait = math.clamp(0.14 + math.max(ping - 0.06, 0) * 0.4, 0.14, 0.32),
+    stompUp = band == "low" and 3 or 3.5, stompEvery = math.clamp(0.6 + math.max(ping - 0.06, 0) * 1.2, 0.6, 0.9),
+    salvoWait = 1.4,
     -- combat behaviours (on; slower ping = a bit more patience via resolver)
     bait = band ~= "low", flak = true, flakOpen = true, lure = true, ambush = true,
     pounce = true, press = true, ringLure = true, snipeGuard = true, baitGuard = true,
@@ -36890,14 +36985,14 @@ function DH.applyRecommended()
     radius = math.clamp(48 + ms * 0.22, 48, 90),
     jitter = true, spin = true,
     motion = band == "very high" and "jitter" or "flicker",
-    motionSpeed = math.clamp(300 - ms * 1.4, 90, 300),
+    motionSpeed = math.clamp(300 - ms * 1.4, 90, 240),
     motionSize = band == "low" and 3 or 4,
     facing = "random",
-    yawSpeed = math.clamp(80 - ms * 0.35, 28, 80),
+    yawSpeed = math.clamp(80 - ms * 0.35, 28, 60),
     yawOffset = 180,
     strafeHeight = math.clamp(14 + ms * 0.08, 14, 32),
-    strafeSpeed = math.clamp(85 - ms * 0.45, 22, 85),
-    strafeTop = math.clamp(2400 - ms * 8, 1000, 2400),
+    strafeSpeed = math.clamp(85 - ms * 0.45, 22, 60),
+    strafeTop = math.clamp(2400 - ms * 8, 1000, 2000),
     strafeRandom = band == "low" and 0.55 or 0.75,
     strafeWave = math.clamp(34 - ms * 0.08, 18, 34),
     pathSpeeds = false, orbitX = 1, spiralX = 1, helixX = 1, figure8X = 1, waveX = 1,
@@ -36905,7 +37000,7 @@ function DH.applyRecommended()
     cycleKinds = { "spiral", "helix", "figure8", "wave" },
     wait = "void", cloud = 1010, cycloneSpeed = band == "low" and 6 or 5,
     skySize = 95, skyUp = 300, skyHold = math.clamp(0.12 + ping * 0.6, 0.12, 0.35), skyDrift = 0,
-    swarmHold = math.clamp(0.07 + ping * 0.35, 0.07, 0.18),
+    swarmHold = math.clamp(0.1 + math.max(ping - 0.06, 0) * 0.35, 0.1, 0.18),
     swarmShake = math.clamp(8 - ms * 0.03, 3, 8),
     voidRoam = true, voidFar = 1000000000, voidJitter = 10000000, voidHigh = 1000000,
     -- restock
@@ -36916,47 +37011,27 @@ function DH.applyRecommended()
     Config.set("dahood." .. key, type(value) == "table" and table.clone(value) or value)
   end
 
-  -- 3) every resolver slider (DH.TUNE): scale from measured default by ping
-  if type(DH.TUNE) == "table" then
-    for _, entry in ipairs(DH.TUNE) do
-      local id = entry.id or ("dahood.k." .. (entry[9] == "PRESS" and "PRESS_" or "") .. tostring(entry[2]))
-      local base = entry.default
-      if type(base) ~= "number" then base = Config.defaults and Config.defaults[id] end
-      if type(base) ~= "number" then base = Config.get(id) end
-      if type(base) == "number" then
-        local key = entry[2]
-        local minV, maxV, step = entry[5], entry[6], entry[7]
-        local value = base
-        -- time / lag style keys: more ping → larger
-        if key == "LAG" then value = math.clamp(math.max(base, ping * 0.95 + 0.04), minV, maxV)
-        elseif key == "LAG_MOST" then value = math.clamp(math.max(base, ping * 1.4 + 0.12), minV, maxV)
-        elseif key == "RETRY" or key == "PERIOD" or key == "STAY" or key == "SHY"
-          or key == "LURE_SHOW" or key == "LURE_FROM" or key == "LURE_FIRE" or key == "LURE_FIRE_COMER" or key == "LURE_REST"
-          or key == "POUNCE_STAY" or key == "WINDOW" then
-          value = math.clamp(base * (0.75 + 0.35 * t), minV, maxV)
-        elseif key == "TRIES" or key == "CLAIMS" or key == "POUNCE_MARKS" or key == "MARKS" or key == "LEAST" then
-          value = math.clamp(base * (0.85 + 0.25 * t), minV, maxV)
-        elseif key == "REACH" or key == "HIT_SLACK" or key == "APART" or key == "MARK_APART"
-          or key == "CHASE" or key == "FOLLOW" or key == "SWARM_MIN" or key == "SWARM_STEP"
-          or key == "SWARM_CLEAR" or key == "SWARM_FAR" or key == "POUNCE_OUT" or key == "NEAR"
-          or key == "OUTSIDE" or key == "FOLLOW_NEAR" or key == "FOLLOW_BAND" or key == "HEX"
-          or key == "POUNCE_LOW" or key == "POUNCE_HIGH" then
-          value = math.clamp(base * (0.9 + 0.2 * t), minV, maxV)
-        elseif key == "RATE" then
-          value = math.clamp(base * (1.15 - 0.15 * t), minV, maxV)
-        else
-          -- generic: lean safer as ping rises
-          value = math.clamp(base * (0.9 + 0.2 * t), minV, maxV)
-        end
-        if step and step >= 1 then value = math.floor(value + 0.5)
-        elseif step and step > 0 then
-          value = math.floor(value / step + 0.5) * step
-        end
-        value = math.clamp(value, minV, maxV)
-        Config.set(id, value)
-      end
-    end
+  -- 3) resolver: only the timing numbers follow ping, and only above 60 ms.
+  -- Reach, slack, spacing and counts are server limits, not ping ones, so they stay as measured
+  -- (applyPreset already reset them).
+  local late = math.max(ping - 0.06, 0)
+  local function tune(key, value)
+    local entry = DH.tuneEntry(key)
+    if entry and entry.id then Config.set(entry.id, math.clamp(value, entry[5], entry[6])) end
   end
+  local function base(key)
+    local entry = DH.tuneEntry(key)
+    return entry and entry.default or 0
+  end
+  tune("LAG", math.max(base("LAG"), ping * 0.95 + 0.04))
+  tune("LAG_MOST", math.max(base("LAG_MOST"), ping * 1.4 + 0.12))
+  tune("RETRY", base("RETRY") + late * 0.25)
+
+  -- auto-tune starts over from these, so its Revert comes back here
+  DH.auto.log, DH.auto.fresh, DH.auto.rate, DH.auto.tried = {}, 0, nil, nil
+  Config.set("dahood.autotune.base", {})
+  Config.set("dahood.autotune", true)
+  DH.tuneBase()
 
   return ms, band
 end
@@ -37054,6 +37129,8 @@ local function ragebotPage(hub)
     timing:toggle({ id = "dahood.flak", label = "Scatter", desc = "A target that never holds still is shot at the places it has been.", default = true })
     timing:toggle({ id = "dahood.flakOpen", label = "Open scatter", desc = "Off: scatter only from inside a wall. Safer against many.", default = true })
     timing:toggle({ id = "dahood.lure", label = "Decoy", desc = "Shows for a blink so a hider or follower comes, then shoots where it does.", default = true })
+    timing:toggle({ id = "dahood.strikeHide", label = "Strike hide", desc = "Goes back to the void as soon as a strike's shot is sent.", default = true })
+    timing:toggle({ id = "dahood.lureHide", label = "Decoy hide", desc = "After showing, go straight back to the void and shoot from where you just were.", default = true })
     timing:toggle({ id = "dahood.ringLure", label = "Ring decoy", desc = "One that keeps a set way off you: climbs past its shots, shoots its ring.", default = true })
     timing:toggle({ id = "dahood.ambush", label = "Cut off", desc = "One that shows itself is shot where it goes next, from far off.", default = true })
     timing:toggle({ id = "dahood.pounce", label = "Rush", desc = "With a gun that knocks in one shot, it goes in close instead.", default = true })
