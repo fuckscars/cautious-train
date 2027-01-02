@@ -33957,9 +33957,6 @@ local function start(hub)
     end
     local there = seen.present and seen.age >= O.seen and (snapReady
       or shifty == nil or seen.age >= math.clamp(shifty.hold * 1.5 + 0.1, HAUNT_STILL, HAUNT_STOOD))
-    if not there and seen.present and seen.age >= O.seen and not offMap(torso.Position) and side.safeFor(player, now) > 0.1 then
-      there = true
-    end
     if lureSpot and now - lureSeen < 1 and (torso.Position - lureSpot).Magnitude <= LURE_SEEN then
       local list = arrivals[player]
       if not list then list = {}; arrivals[player] = list end
@@ -34480,7 +34477,7 @@ local function start(hub)
         if (mine and mine.Health or 0) + armorOf(me) < visit.life - 0.5 then visit.hurt = true end
       end
       if visit.counter then pin("void")
-      elseif O.strikeHide and visit.tried and now - visit.triedAt > 0.02 and side.safeFor(player, now) < 0.05
+      elseif O.strikeHide and visit.tried and now - visit.triedAt > 0.02
         and not (visit.over or visit.den or visit.flak or visit.press or visit.pounce or visit.swarm) then
         -- the shot is away: don't stand there waiting to be shot back
         if now - visit.triedAt > math.max(lag() + 0.1, answerTime() + 0.06) then
