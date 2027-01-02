@@ -30198,6 +30198,7 @@ local function start(hub)
     Config.define("dahood." .. id, default)
     map[id] = "dahood." .. id
   end
+  DH.map = map
   if Config.get("dahood.on") then Config.set("dahood.on", false) end
   if Config.get("dahood.hide") then Config.set("dahood.hide", false) end
   if Config.get("dahood.unsync") then Config.set("dahood.unsync", false) end
@@ -33856,11 +33857,50 @@ local function start(hub)
     local at = side.pressShotAt[player]
     return at ~= nil and now - at < side.PRESS.SHOOTER
   end
+  side.shots = setmetatable({}, { __mode = "k" })
+  function side.sawShot(player, now)
+    local character = player.Character
+    local name = character and character:GetAttribute("LastFiredGun")
+    if not GUN[name or ""] then
+      local tool = character and character:FindFirstChildOfClass("Tool")
+      name = tool and tool.Name
+    end
+    if not GUN[name or ""] then return end
+    local log = side.shots[player]
+    if not log then log = { fired = {} }; side.shots[player] = log end
+    local times = log.fired[name]
+    if not times then times = {}; log.fired[name] = times end
+    if times[#times] and now - times[#times] < 0.05 then return end -- pellets of one shot
+    times[#times + 1] = now
+    if #times > 4 then table.remove(times, 1) end
+    log.last, log.gun = now, name
+  end
+  -- seconds until any gun they carry could fire again (0 = they can shoot right now)
+  function side.safeFor(player, now)
+    local log = side.shots[player]
+    if not log or not log.last or now - log.last > 2 then return 0 end
+    local soonest
+    for _, holder in ipairs({ player.Character, player:FindFirstChildOfClass("Backpack") }) do
+      for _, tool in ipairs(holder:GetChildren()) do
+        local gun = tool:IsA("Tool") and GUN[tool.Name]
+        local rounds = gun and tool:FindFirstChild("Ammo")
+        if rounds and rounds.Value > 0 then
+          local times = log.fired[tool.Name]
+          local spent = times and times[#times - (gun.queue or 0)]
+          local ready = spent and spent + gun.cooldown or 0
+          if tool.Name ~= log.gun then ready = math.max(ready, log.last + SWITCH_GAP) end
+          soonest = math.min(soonest or math.huge, ready)
+        end
+      end
+    end
+    return soonest and math.max(soonest - now, 0) or 0
+  end
   function side.pressHook()
     if side.pressHooked or not DH.onBullet then return end
     side.pressHooked = DH.onBullet:connect(function(player, origin, aim, hit)
       if not player or player == LP or typeof(aim) ~= "Vector3" then return end
       local now = os.clock()
+      side.sawShot(player, now)
       local me = B.character()
       local at = hit ~= nil and me ~= nil and typeof(hit) == "Instance" and hit:IsDescendantOf(me)
       if not at then
@@ -33880,7 +33920,7 @@ local function start(hub)
         end
       end
       if at then side.pressShotAt[player] = now end
-      if hit ~= nil and me ~= nil and typeof(hit) == "Instance" and hit:IsDescendantOf(me) and typeof(origin) == "Vector3" then
+      if at and me ~= nil and typeof(origin) == "Vector3" then
         local held = side.heldIn(player.Character)
         if held then side.struck[player] = { at = now, origin = origin, held = held } end
       end
@@ -33917,6 +33957,9 @@ local function start(hub)
     end
     local there = seen.present and seen.age >= O.seen and (snapReady
       or shifty == nil or seen.age >= math.clamp(shifty.hold * 1.5 + 0.1, HAUNT_STILL, HAUNT_STOOD))
+    if not there and seen.present and seen.age >= O.seen and not offMap(torso.Position) and side.safeFor(player, now) > 0.1 then
+      there = true
+    end
     if lureSpot and now - lureSeen < 1 and (torso.Position - lureSpot).Magnitude <= LURE_SEEN then
       local list = arrivals[player]
       if not list then list = {}; arrivals[player] = list end
@@ -34437,7 +34480,7 @@ local function start(hub)
         if (mine and mine.Health or 0) + armorOf(me) < visit.life - 0.5 then visit.hurt = true end
       end
       if visit.counter then pin("void")
-      elseif O.strikeHide and visit.tried and now - visit.triedAt > 0.02
+      elseif O.strikeHide and visit.tried and now - visit.triedAt > 0.02 and side.safeFor(player, now) < 0.05
         and not (visit.over or visit.den or visit.flak or visit.press or visit.pounce or visit.swarm) then
         -- the shot is away: don't stand there waiting to be shot back
         if now - visit.triedAt > math.max(lag() + 0.1, answerTime() + 0.06) then
@@ -36941,99 +36984,20 @@ function DH.applyPreset(id)
 end
 
 -- Recommended ragebot + maneuvers + resolver from current ping (same source smart lag uses).
-function DH.applyRecommended()
-  local ms = 60
-  if B.Hud and B.Hud.ping then
-    local ok, v = pcall(B.Hud.ping)
-    if ok and type(v) == "number" and v == v then ms = math.clamp(v, 1, 400) end
+function DH.applyReliable()
+  -- every ragebot setting back to how the script ships, your looks and movement extras left alone
+  for key, id in pairs(DH.map or {}) do
+    local mine = key == "on" or key == "hide" or key == "unsync" or key == "desync" or key == "place" or key == "view" or key == "back"
+      or key == "airJump" or key:find("^hud") or key:find("^tracer") or key:find("^tint") or key:find("^brand") or key:find("^selfGlow")
+      or key:find("^ghost") or key:find("^speed") or key:find("^jump")
+    if not mine then Config.reset(id) end
   end
-  local ping = ms / 1000
-  local band = ms < 40 and "low" or ms < 75 and "mid" or ms < 110 and "high" or "very high"
-  -- scale around 60 ms: low < 1, high > 1
-  local t = math.clamp(ms / 60, 0.55, 2.2)
-
-  -- 1) full Main preset (every ragebot + maneuver + arsenal key it carries)
-  DH.applyPreset("main")
-
-  -- 2) ping overlay: full ragebot / maneuvers package
-  local pack = {
-    -- core rage
-    smartLag = true, lagWindow = 2, stance = "blink", priority = "threat",
-    threatWeight = band == "low" and 4 or 3.5, spreadWeight = 2.5, stick = true,
-    salvo = true, pipeline = true, walls = true, noclip = true, bunker = true,
-    guns = { "[Double-Barrel SG]", "[Rifle]" }, fire = "fastest", part = "head",
-    smartReload = true, oneTap = true, armorSafe = true, learn = true, snipe = true,
-    stomp = true, finish = "above", cross = true, frenzy = true, never = true,
-    exposeMax = 0, padTrap = true, hover = "adaptive",
-    -- prediction
-    predict = "auto", spotMemory = true,
-    leadBase = band == "low" and 0.08 or band == "mid" and 0.10 or band == "high" and 0.12 or 0.15,
-    leadMult = band == "low" and 1.7 or band == "mid" and 2.0 or band == "high" and 2.3 or 2.6,
-    lead = math.clamp(0.07 + ping * 1.7, 0.1, 0.5),
-    -- timing
-    arrive = math.clamp(0.08 + ping * 0.6, 0.1, 0.4),
-    seen = band == "low" and 0.03 or band == "mid" and 0.05 or band == "high" and 0.07 or 0.09,
-    shieldLead = math.clamp(0.05 + ping * 0.45, 0.05, 0.25),
-    margin = math.clamp(0.01 + ping * 0.08, 0.015, 0.04),
-    switchWait = math.clamp(0.14 + math.max(ping - 0.06, 0) * 0.4, 0.14, 0.32),
-    stompUp = band == "low" and 3 or 3.5, stompEvery = math.clamp(0.6 + math.max(ping - 0.06, 0) * 1.2, 0.6, 0.9),
-    salvoWait = 1.4,
-    -- combat behaviours (on; slower ping = a bit more patience via resolver)
-    bait = band ~= "low", flak = true, flakOpen = true, lure = true, ambush = true,
-    pounce = true, press = true, ringLure = true, snipeGuard = true, baitGuard = true,
-    -- maneuvers / position
-    radius = math.clamp(48 + ms * 0.22, 48, 90),
-    jitter = true, spin = true,
-    motion = band == "very high" and "jitter" or "flicker",
-    motionSpeed = math.clamp(300 - ms * 1.4, 90, 240),
-    motionSize = band == "low" and 3 or 4,
-    facing = "random",
-    yawSpeed = math.clamp(80 - ms * 0.35, 28, 60),
-    yawOffset = 180,
-    strafeHeight = math.clamp(14 + ms * 0.08, 14, 32),
-    strafeSpeed = math.clamp(85 - ms * 0.45, 22, 60),
-    strafeTop = math.clamp(2400 - ms * 8, 1000, 2000),
-    strafeRandom = band == "low" and 0.55 or 0.75,
-    strafeWave = math.clamp(34 - ms * 0.08, 18, 34),
-    pathSpeeds = false, orbitX = 1, spiralX = 1, helixX = 1, figure8X = 1, waveX = 1,
-    cycle = false, cycleEvery = math.clamp(4.5 + ping * 4, 4.5, 8),
-    cycleKinds = { "spiral", "helix", "figure8", "wave" },
-    wait = "void", cloud = 1010, cycloneSpeed = band == "low" and 6 or 5,
-    skySize = 95, skyUp = 300, skyHold = math.clamp(0.12 + ping * 0.6, 0.12, 0.35), skyDrift = 0,
-    swarmHold = math.clamp(0.1 + math.max(ping - 0.06, 0) * 0.35, 0.1, 0.18),
-    swarmShake = math.clamp(8 - ms * 0.03, 3, 8),
-    voidRoam = true, voidFar = 1000000000, voidJitter = 10000000, voidHigh = 1000000,
-    -- restock
-    autoGuns = true, autoAmmo = true, mags = band == "very high" and 8 or 6, reloadBelow = 100,
-    autoArmor = true, armorBelow = 100, shopSafe = 0,
-  }
-  for key, value in pairs(pack) do
-    Config.set("dahood." .. key, type(value) == "table" and table.clone(value) or value)
+  if DH.tuneReset then DH.tuneReset() end
+  -- then the ones that got you killed stay off, and the guards stay on
+  for key, value in pairs({ pounce = false, press = false, ambush = false, strikeHide = true, lureHide = true, lure = true,
+    baitGuard = true, snipeGuard = true, deathReport = true, smartLag = true, autotune = false, apex = false }) do
+    Config.set("dahood." .. key, value)
   end
-
-  -- 3) resolver: only the timing numbers follow ping, and only above 60 ms.
-  -- Reach, slack, spacing and counts are server limits, not ping ones, so they stay as measured
-  -- (applyPreset already reset them).
-  local late = math.max(ping - 0.06, 0)
-  local function tune(key, value)
-    local entry = DH.tuneEntry(key)
-    if entry and entry.id then Config.set(entry.id, math.clamp(value, entry[5], entry[6])) end
-  end
-  local function base(key)
-    local entry = DH.tuneEntry(key)
-    return entry and entry.default or 0
-  end
-  tune("LAG", math.max(base("LAG"), ping * 0.95 + 0.04))
-  tune("LAG_MOST", math.max(base("LAG_MOST"), ping * 1.4 + 0.12))
-  tune("RETRY", base("RETRY") + late * 0.25)
-
-  -- auto-tune starts over from these, so its Revert comes back here
-  DH.auto.log, DH.auto.fresh, DH.auto.rate, DH.auto.tried = {}, 0, nil, nil
-  Config.set("dahood.autotune.base", {})
-  Config.set("dahood.autotune", true)
-  DH.tuneBase()
-
-  return ms, band
 end
 
 local function ragebotPage(hub)
@@ -37043,15 +37007,9 @@ local function ragebotPage(hub)
       local name = DH.applyPreset("main")
       if name then Window.toast({ title = name, text = "Settings applied.", icon = "sparkles", time = 2.5 }) end
     end })
-    presets:button({ id = "dahood.presetPing", label = "Recommended for ping", desc = "Full ragebot, maneuvers and resolver tuned to your current ping (HUD / smart lag).", text = "Apply", run = function()
-      local ms, band = DH.applyRecommended()
-      Window.toast({
-        title = "Recommended config",
-        text = string.format("%d ms · %s ping — full ragebot, maneuvers and resolver applied.", ms, band),
-        icon = "wifi",
-        tone = "ok",
-        time = 3.5,
-      })
+    presets:button({ id = "dahood.presetReliable", label = "Reliable config", desc = "Safe settings: puts the ragebot back to stock with Rush, Camp breaker and Cut off off.", text = "Apply", run = function()
+      DH.applyReliable()
+      Window.toast({ title = "Reliable config", text = "Applied. Rush, Camp breaker and Cut off are off.", icon = "sparkles", tone = "ok", time = 3.5 })
     end })
     local main = page:section({ title = "Ragebot", icon = "skull", desc = "Kills every marked player, over and over." })
     main:toggle({ id = "dahood.on", label = "Ragebot", desc = "Tap its key: on/off. Hold it: pick who to hunt." })
